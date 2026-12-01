@@ -1,0 +1,37 @@
+@import '@fontsource/cormorant-garamond/500.css';
+@import '@fontsource/cormorant-garamond/600.css';
+@import '@fontsource/cormorant-garamond/600-italic.css';
+@import '@fontsource/pinyon-script/400.css';
+@import '@fontsource/montserrat/400.css';
+@import '@fontsource/montserrat/500.css';
+@import '@fontsource/montserrat/600.css';
+@import '@fontsource/montserrat/700.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-crema text-cacao font-sans antialiased; }
+  :focus-visible { outline: 2px solid #440512; outline-offset: 2px; }
+  input[type=number]::-webkit-inner-spin-button { opacity: .4; }
+}
+@layer components {
+  .tabla { @apply w-full text-sm border-collapse; }
+  .tabla thead th { @apply bg-burdeos text-crema text-left text-[0.72rem] font-semibold tracking-wide px-3 py-2.5 whitespace-nowrap first:rounded-tl-xl last:rounded-tr-xl; }
+  .tabla td { @apply px-3 py-2.5 border-b border-lino/60 align-middle; }
+  .tabla tbody tr:hover { @apply bg-crema/60; }
+  .tabla .n { @apply text-right tabular-nums whitespace-nowrap; }
+  .scroll-x { @apply relative overflow-x-auto -mx-1 px-1; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* Impresión: solo el documento (factura o reporte) */
+@media print {
+  @page { size: letter; margin: 14mm; }
+  body { background: #fff !important; }
+  #root { display: none !important; }
+  #print-root { display: block !important; }
+}
+#print-root { display: none; }

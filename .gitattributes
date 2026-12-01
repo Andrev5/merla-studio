@@ -1,0 +1,9 @@
+# Texto con saltos de línea LF en el repositorio y en la carpeta de trabajo
+* text=auto eol=lf
+
+# Binarios: nunca convertir
+*.pdf binary
+*.png binary
+*.webp binary
+*.gz binary
+*.wasm binary
