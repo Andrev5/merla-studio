@@ -24,6 +24,8 @@ jobs:
       # los datos los protege la seguridad por filas). Nunca pongas aquí la clave secreta.
       VITE_SUPABASE_URL: https://wllwpicwdtmjjljheuzr.supabase.co
       VITE_SUPABASE_ANON_KEY: sb_publishable_sLLPYBwWr8z4gnS5sj3I3Q_Ckg4rTe0
+      # Dirección de la función de usuarios tal como quedó en Supabase → Edge Functions
+      VITE_FUNCION_USUARIOS: hyper-function
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

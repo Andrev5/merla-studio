@@ -17,6 +17,8 @@ const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const DOCS = ['ajustes', 'proyeccion', 'simulador', 'meta'];
 const COLS = ['ingredientes', 'compras', 'recetas', 'lab', 'producciones', 'colecciones', 'cajas', 'clientes', 'pedidos', 'facturas', 'tareas', 'equipos', 'insumos'];
 const PERFIL = 'id,usuario,nombre,saludo,rol,activo,creado';
+// Dirección (slug) de la función de usuarios en Supabase → Edge Functions
+const FUNCION = import.meta.env.VITE_FUNCION_USUARIOS || 'merla-usuarios';
 
 export const supabaseConfigurado = () => Boolean(URL && KEY);
 
@@ -105,11 +107,11 @@ export function crearAdaptadorSupabase() {
     },
     /** crear · clave · editar — lo ejecuta la función del servidor «merla-usuarios» (solo administradores). */
     async gestionarUsuario(accion, datos) {
-      const { data, error } = await sb.functions.invoke('merla-usuarios', { body: { accion, ...datos } });
+      const { data, error } = await sb.functions.invoke(FUNCION, { body: { accion, ...datos } });
       if (error) {
         let msg = '';
         try { msg = (await error.context?.json?.())?.error || ''; } catch { /* sin cuerpo JSON */ }
-        if (!msg) msg = /fetch|send|relay/i.test(error.message || '') ? 'No se pudo contactar con la función «merla-usuarios». Comprueba que esté publicada en Supabase (ver la guía).' : error.message;
+        if (!msg) msg = /fetch|send|relay|not found/i.test(error.message || '') || error.context?.status === 404 ? `No se pudo contactar con la función «${FUNCION}». Comprueba que esté publicada en Supabase (ver la guía).` : error.message;
         throw new Error(msg);
       }
       return data;
