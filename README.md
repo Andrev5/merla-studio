@@ -6,7 +6,7 @@ Aplicación web progresiva (PWA) **privada** para la gestión interna de Maison 
 ```bash
 npm install
 npm run dev        # abre http://localhost:5173
-npm test           # pruebas de cálculos (9)
+npm test           # pruebas de cálculos (11)
 npm run build      # versión para publicar → carpeta dist/
 ```
 Sin configuración, los datos se guardan en el navegador (con datos de ejemplo marcados) y no se piden contraseñas. Para tener la base de datos compartida e **inicio de sesión con usuario y contraseña**, sigue **GUIA_SUPABASE_VERCEL.md**.
@@ -17,6 +17,7 @@ Sin configuración, los datos se guardan en el navegador (con datos de ejemplo m
 - Los administradores crean usuarios, restablecen contraseñas y desactivan cuentas en **Ajustes → Usuarios y acceso**. Lo ejecuta la función del servidor `supabase/functions/merla-usuarios`, porque necesita la clave de servicio, que nunca va en la app.
 - Los dos primeros administradores se crean una sola vez: guía, paso 3.
 - **Las contraseñas nunca se guardan en el repositorio.**
+- Prueba del acceso sin un Supabase real: `tests/supabase_simulado.py` + `tests/e2e_acceso.py` (instrucciones dentro del archivo; usa contraseñas ficticias).
 
 ## Arquitectura
 ```
