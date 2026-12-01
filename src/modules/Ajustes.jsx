@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, Database, Cloud, HardDrive, Smartphone, Eye, EyeOff, KeyRound, ScanLine, Sparkles, ShieldCheck, Copy, ImagePlus, RotateCcw, Store, SlidersHorizontal } from 'lucide-react';
+import { Plus, Trash2, Database, Cloud, HardDrive, Smartphone, Eye, EyeOff, KeyRound, ScanLine, Sparkles, ShieldCheck, ImagePlus, RotateCcw, Store, SlidersHorizontal } from 'lucide-react';
 import { useStore, nuevoId } from '../data/store.jsx';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, TituloTarjeta, Boton, BotonIcono, Campo, Entrada, Selector, Texto, NumeroEntrada, Interruptor, Insignia, Emblema, leerImagenReducida, useUI } from '../components/ui.jsx';
 import { NombreNegocio, ExportarRespaldo } from './Facturas.jsx';
+import { GestionUsuarios } from './Usuarios.jsx';
 import { leerConfigIA, guardarConfigIA, iaActiva, PROVEEDORES } from '../lib/ia.js';
-import { copiar } from '../lib/exportar.js';
 import { mon } from '../lib/calc.js';
 import { sellosDe } from '../data/seed.js';
 
 const MONEDAS = [['USD', 'Dólar estadounidense (USD)'], ['EUR', 'Euro (EUR)'], ['MXN', 'Peso mexicano (MXN)'], ['GTQ', 'Quetzal (GTQ)'], ['DOP', 'Peso dominicano (DOP)'], ['COP', 'Peso colombiano (COP)'], ['CAD', 'Dólar canadiense (CAD)']];
-const emailValido = (e) => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 export default function Ajustes() {
   const { state, setDoc, borrarEjemplos, cargarEjemplos, empezarDeCero, adaptador } = useStore();
@@ -92,22 +91,23 @@ export default function Ajustes() {
           <ConfigEscaneo />
         </div>
 
-        {/* ---------- Acceso privado ---------- */}
-        <Tarjeta className="p-4 sm:p-5" id="ajustes-acceso">
-          <TituloTarjeta><span className="inline-flex items-center gap-2"><ShieldCheck size={16} />Acceso privado (2 personas)</span></TituloTarjeta>
-          <div className="flex flex-col gap-2">
-            {a.usuarios.map((u, i) => (
-              <div key={u.id} className="grid grid-cols-12 gap-2 items-end rounded-xl bg-white border border-lino/60 p-2.5">
-                <Campo etiqueta="Nombre" className="col-span-6 sm:col-span-3"><Entrada value={u.nombre} onChange={(e) => setUsuario(i, 'nombre', e.target.value)} /></Campo>
-                <Campo etiqueta="Saludo" className="col-span-6 sm:col-span-3"><Selector value={u.saludo} onChange={(e) => setUsuario(i, 'saludo', e.target.value)}><option>Bienvenida</option><option>Bienvenido</option><option>Hola</option></Selector></Campo>
-                <Campo etiqueta="Correo autorizado" className="col-span-10 sm:col-span-5" error={emailValido(u.email) ? '' : 'Correo no válido'}><Entrada type="email" value={u.email} onChange={(e) => setUsuario(i, 'email', e.target.value.trim())} placeholder="nombre@correo.com" /></Campo>
-                <div className="col-span-2 sm:col-span-1 flex justify-end"><BotonIcono icono={Trash2} etiqueta={`Eliminar usuario ${u.nombre}`} disabled={a.usuarios.length <= 1} onClick={() => setDoc('ajustes', { usuarios: a.usuarios.filter((_, j) => j !== i) })} /></div>
-              </div>
-            ))}
-            {a.usuarios.length < 2 && <Boton variante="suave" icono={Plus} onClick={() => setDoc('ajustes', { usuarios: [...a.usuarios, { id: nuevoId('u'), nombre: 'Nuevo', saludo: 'Hola', email: '' }] })}>Añadir persona</Boton>}
-            <SqlAcceso correos={a.usuarios.map((u) => u.email).filter((e) => e && emailValido(e))} />
-          </div>
-        </Tarjeta>
+        {/* ---------- Usuarios y acceso ---------- */}
+        {adaptador.tipo === 'supabase' ? <GestionUsuarios /> : (
+          <Tarjeta className="p-4 sm:p-5" id="ajustes-acceso">
+            <TituloTarjeta><span className="inline-flex items-center gap-2"><ShieldCheck size={16} />Personas (modo local)</span></TituloTarjeta>
+            <div className="flex flex-col gap-2">
+              {a.usuarios.map((u, i) => (
+                <div key={u.id} className="grid grid-cols-12 gap-2 items-end rounded-xl bg-white border border-lino/60 p-2.5">
+                  <Campo etiqueta="Nombre" className="col-span-6"><Entrada value={u.nombre} onChange={(e) => setUsuario(i, 'nombre', e.target.value)} /></Campo>
+                  <Campo etiqueta="Saludo" className="col-span-4 sm:col-span-5"><Selector value={u.saludo} onChange={(e) => setUsuario(i, 'saludo', e.target.value)}><option>Bienvenida</option><option>Bienvenido</option><option>Hola</option></Selector></Campo>
+                  <div className="col-span-2 sm:col-span-1 flex justify-end"><BotonIcono icono={Trash2} etiqueta={`Eliminar a ${u.nombre}`} disabled={a.usuarios.length <= 1} onClick={() => setDoc('ajustes', { usuarios: a.usuarios.filter((_, j) => j !== i) })} /></div>
+                </div>
+              ))}
+              {a.usuarios.length < 4 && <Boton variante="suave" icono={Plus} onClick={() => setDoc('ajustes', { usuarios: [...a.usuarios, { id: nuevoId('u'), nombre: 'Nuevo', saludo: 'Hola' }] })}>Añadir persona</Boton>}
+              <p className="text-xs font-semibold text-[#7a4706] rounded-xl bg-ambar-claro p-3 mt-1">En modo local no hay contraseñas: cualquiera que abra este navegador entra. El inicio de sesión con usuario y contraseña, y la creación de usuarios, se activan al conectar Supabase (ver GUIA_SUPABASE_VERCEL.md).</p>
+            </div>
+          </Tarjeta>
+        )}
 
         {/* ---------- Almacenamiento ---------- */}
         <Tarjeta className="p-4 sm:p-5">
@@ -170,24 +170,5 @@ function ConfigEscaneo() {
         </div>
       </div>
     </Tarjeta>
-  );
-}
-
-/* ---------- SQL listo para pegar en Supabase con los correos autorizados ---------- */
-function SqlAcceso({ correos }) {
-  const { avisar } = useUI();
-  const sql = correos.length
-    ? `-- Correos autorizados de MERLA Studio\ndelete from public.merla_autorizados;\ninsert into public.merla_autorizados (email) values\n${correos.map((e) => `  ('${e.toLowerCase().replace(/'/g, "''")}')`).join(',\n')};`
-    : '';
-  return (
-    <div className="rounded-xl bg-crema/60 border border-lino/60 p-3 mt-1 min-w-0">
-      <p className="text-xs text-topo">Con Supabase, solo estos correos pueden entrar. Si los cambias, copia este SQL y ejecútalo en Supabase → SQL Editor.</p>
-      {sql ? (
-        <>
-          <pre className="text-[0.7rem] bg-white border border-lino/60 rounded-lg p-2 mt-2 overflow-auto whitespace-pre">{sql}</pre>
-          <Boton tam="sm" variante="secundario" icono={Copy} className="mt-2" onClick={async () => { const ok = await copiar(sql); avisar(ok ? 'SQL copiado.' : 'No se pudo copiar.', ok ? 'ok' : 'error'); }}>Copiar SQL</Boton>
-        </>
-      ) : <p className="text-xs font-semibold text-[#7a4706] mt-2">Escribe los correos de acceso para generar el SQL.</p>}
-    </div>
   );
 }

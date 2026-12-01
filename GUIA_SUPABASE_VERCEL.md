@@ -1,4 +1,4 @@
-# Guía: conectar MERLA Studio a Supabase (2 usuarios privados) y publicarla
+# Guía: conectar MERLA Studio a Supabase (usuarios con contraseña) y publicarla
 
 Tiempo estimado: 30–45 minutos. No necesitas programar: solo copiar, pegar y hacer clic.
 
@@ -16,16 +16,38 @@ Tiempo estimado: 30–45 minutos. No necesitas programar: solo copiar, pegar y h
 
 ## 2. Crear la base de datos privada
 1. Menú izquierdo → **SQL Editor** → *New query*.
-2. Abre el archivo `supabase/esquema.sql`, **cambia los dos correos** de ejemplo por los vuestros (en minúsculas) y pega todo el contenido.
+2. Abre el archivo `supabase/esquema.sql`, copia todo el contenido y pégalo.
 3. Pulsa **Run**. Debe decir *Success*.
 
-Qué hace: crea una tabla para los datos de la app, una lista con vuestros 2 correos y reglas de seguridad: **solo esos dos correos pueden leer o escribir**. Cualquier otra persona, aunque tenga la dirección de la app, no ve nada.
+Qué hace: crea la tabla de datos de la app, la tabla de usuarios (`merla_usuarios`) y reglas de seguridad: **solo los usuarios activos de esa tabla pueden leer o escribir**. Cualquier otra persona, aunque tenga la dirección de la app, no ve nada.
 
-## 3. Crear los dos usuarios y cerrar el registro
-1. **Authentication → Users → Add user → Create new user**: tu correo y una contraseña. Marca *Auto Confirm User*. Repite para tu esposo.
-2. **Authentication → Sign In / Providers**: desactiva **Allow new users to sign up**. Así nadie más puede crear cuenta.
-3. **Authentication → URL Configuration**: en *Site URL* pon la dirección donde publicarás la app (paso 4; puedes volver luego). Necesario para el «enlace de acceso» por correo.
+## 3. Crear los dos primeros usuarios y cerrar el registro
+En MERLA Studio cada persona entra con un **usuario** y una **contraseña**. Supabase necesita un correo por cuenta, así que se usa uno interno con la forma `usuario@usuarios.merla-studio.app` (en minúsculas). No es un buzón real y nunca recibe correos.
+
+1. **Authentication → Users → Add user → Create new user**, y marca **Auto Confirm User**:
+   - Correo `lcoronado@usuarios.merla-studio.app` → contraseña de LCoronado.
+   - Correo `agiron@usuarios.merla-studio.app` → contraseña de AGiron.
+
+   Las contraseñas se escriben **solo ahí**: nunca en archivos del proyecto ni en GitHub.
+2. **SQL Editor → New query**: pega el contenido de `supabase/primeros-usuarios.sql` y pulsa **Run**. Al final debe mostrar las dos filas (LCoronado y AGiron, rol *admin*).
+3. **Authentication → Sign In / Providers**: desactiva **Allow new users to sign up**. Así nadie puede crearse una cuenta por su cuenta; los usuarios nuevos los crea un administrador desde la app.
 4. **Project Settings → API**: copia la **Project URL** y la clave **anon public**. (No copies ni compartas la `service_role`).
+
+## 3B. Publicar la función de usuarios (para crear usuarios desde la app)
+Crear usuarios, restablecer contraseñas y desactivar cuentas necesita permisos de administrador de Supabase, que no pueden estar dentro de la app. Por eso lo hace una pequeña función en el servidor.
+
+1. Supabase → **Edge Functions** → **Deploy a new function** → **Via Editor**.
+2. Nombre: **`merla-usuarios`** (exactamente así).
+3. Borra el código de ejemplo, pega el contenido de `supabase/functions/merla-usuarios/index.ts` y pulsa **Deploy function**.
+4. No hace falta configurar claves: Supabase le da sola `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
+
+Desde ese momento, un administrador puede ir a **Ajustes → Usuarios y acceso** y:
+- **Nuevo usuario**: usuario, nombre, rol (Administrador o Miembro) y contraseña inicial.
+- **Restablecer contraseña** de otra persona (por ejemplo, si la olvidó).
+- **Desactivar / Reactivar**: la persona ya no puede entrar, pero sus registros se conservan.
+- Cambiar nombre, saludo o rol. Siempre debe quedar al menos un administrador activo.
+
+Cualquier persona puede usar **Cambiar mi contraseña** en ese mismo panel.
 
 ## 4A. Publicar en Vercel
 1. Sube la carpeta del proyecto a un repositorio **privado** de GitHub (en github.com → *New repository* → *uploading an existing file*, o con GitHub Desktop).
@@ -48,7 +70,7 @@ Cada vez que cambies algo en GitHub, la app se vuelve a publicar sola.
 ## 5. Instalar la app en los teléfonos
 - **iPhone**: abre la dirección en **Safari** → botón Compartir → **Añadir a pantalla de inicio**.
 - **Android**: abre en **Chrome** → menú ⋮ → **Instalar app**.
-- Entra con tu correo y contraseña. La sesión queda guardada en el teléfono.
+- Entra con tu **usuario** (por ejemplo `LCoronado`; no distingue mayúsculas) y tu contraseña. La sesión queda guardada en el teléfono.
 
 ## 6. Pasar tus datos actuales (si ya usaste la versión local)
 1. En la versión local: **Ajustes → Exportar y respaldo → Descargar respaldo**.
@@ -80,7 +102,9 @@ En ambos modos se abre una **pantalla de revisión**: cada fila se puede renombr
 ## Problemas frecuentes
 | Síntoma | Solución |
 |---|---|
-| «Correo o contraseña incorrectos» | Revisa el usuario en Authentication → Users. |
-| Entra pero no ve datos / error al guardar | El correo no está en `merla_autorizados` o está con mayúsculas. Ejecuta: `insert into public.merla_autorizados values ('tu@correo.com');` |
+| «Usuario o contraseña incorrectos» | Revisa en Authentication → Users que exista `usuario@usuarios.merla-studio.app` (en minúsculas). Un administrador puede restablecer la contraseña desde Ajustes. |
+| «Tu cuenta no tiene acceso a MERLA Studio» | La cuenta existe en Authentication pero no tiene perfil. Ejecuta `supabase/primeros-usuarios.sql`, o crea los usuarios nuevos desde la app (Ajustes → Usuarios y acceso). |
+| «Esta cuenta está desactivada» | Un administrador debe reactivarla en Ajustes → Usuarios y acceso. |
+| «No se pudo contactar con la función merla-usuarios» | La función no está publicada o tiene otro nombre: repite el paso 3B. |
 | La app no carga tras una semana sin uso | El proyecto Free se pausó: Supabase → *Restore project*. |
 | Cambios que no aparecen en el otro teléfono | Recarga la app. Comprueba que el paso 2 terminó sin errores (incluye el tiempo real). |

@@ -9,7 +9,14 @@ npm run dev        # abre http://localhost:5173
 npm test           # pruebas de cálculos (9)
 npm run build      # versión para publicar → carpeta dist/
 ```
-Sin configuración, los datos se guardan en el navegador (con datos de ejemplo marcados). Para que los dos teléfonos compartan datos, sigue **GUIA_SUPABASE_VERCEL.md**.
+Sin configuración, los datos se guardan en el navegador (con datos de ejemplo marcados) y no se piden contraseñas. Para tener la base de datos compartida e **inicio de sesión con usuario y contraseña**, sigue **GUIA_SUPABASE_VERCEL.md**.
+
+## Usuarios e inicio de sesión (con Supabase)
+- Cada persona entra con **usuario + contraseña**. Supabase Auth guarda las contraseñas cifradas; internamente cada usuario usa el correo `usuario@usuarios.merla-studio.app` (no es un buzón real).
+- Perfiles y roles en la tabla `merla_usuarios` (`admin` o `miembro`, `activo`). Solo los usuarios activos ven o tocan datos (seguridad por filas).
+- Los administradores crean usuarios, restablecen contraseñas y desactivan cuentas en **Ajustes → Usuarios y acceso**. Lo ejecuta la función del servidor `supabase/functions/merla-usuarios`, porque necesita la clave de servicio, que nunca va en la app.
+- Los dos primeros administradores se crean una sola vez: guía, paso 3.
+- **Las contraseñas nunca se guardan en el repositorio.**
 
 ## Arquitectura
 ```
@@ -25,11 +32,15 @@ src/
 ├── data/
 │   ├── store.jsx           estado + operaciones (crear, editar, duplicar, eliminar, transacciones)
 │   ├── seed.js             datos de ejemplo (marcados demo: true)
-│   └── adapters/           local.js (este dispositivo) · supabase.js (sincronizado, 2 correos)
+│   └── adapters/           local.js (este dispositivo) · supabase.js (sincronizado, usuarios con contraseña)
 └── modules/                Dashboard · Inventario · Recetas (+Lab) · Producción · Colecciones (+Arma tu caja)
-                            · Pedidos (+Clientes, Calendario) · Facturas (+Reportes, Exportar) · Finanzas · Ajustes
+                            · Pedidos (+Clientes, Calendario) · Facturas (+Reportes, Exportar) · Finanzas
+                            · Ajustes (+Usuarios)
 public/  icons/ (emblema)  img/ (fotos)  ocr/ (lector de facturas)
-supabase/esquema.sql        base de datos privada con seguridad por filas
+supabase/
+├── esquema.sql             base de datos privada: datos, usuarios y seguridad por filas
+├── primeros-usuarios.sql   perfiles de los dos primeros administradores
+└── functions/merla-usuarios/  función del servidor: crear usuarios, contraseñas, activar/desactivar
 ```
 
 ### Modelo de datos

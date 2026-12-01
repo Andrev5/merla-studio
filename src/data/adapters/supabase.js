@@ -1,19 +1,32 @@
 /* =========================================================
-   Adaptador Supabase (2 usuarios privados)
+   Adaptador Supabase (usuarios privados con contraseña)
    ---------------------------------------------------------
    Tabla única `merla_registros` (coleccion, id, datos jsonb).
-   Solo los correos de `merla_autorizados` pueden leer/escribir
+   Solo los usuarios activos de `merla_usuarios` pueden leer/escribir
    (Row Level Security). Ver supabase/esquema.sql y la guía.
    Guarda únicamente los registros que cambiaron (diff).
+   Cada persona entra con USUARIO + contraseña; Supabase Auth
+   necesita un correo, así que se usa uno interno:
+   <usuario>@usuarios.merla-studio.app (no recibe correos).
    ========================================================= */
 import { createClient } from '@supabase/supabase-js';
+import { USUARIO_VALIDO, correoDeUsuario } from '../../lib/usuarios.js';
 
 const URL = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const DOCS = ['ajustes', 'proyeccion', 'simulador', 'meta'];
 const COLS = ['ingredientes', 'compras', 'recetas', 'lab', 'producciones', 'colecciones', 'cajas', 'clientes', 'pedidos', 'facturas', 'tareas', 'equipos', 'insumos'];
+const PERFIL = 'id,usuario,nombre,saludo,rol,activo,creado';
 
 export const supabaseConfigurado = () => Boolean(URL && KEY);
+
+function mensajeAuth(error) {
+  const m = error?.message || '';
+  if (/invalid login credentials/i.test(m)) return 'Usuario o contraseña incorrectos.';
+  if (/banned/i.test(m)) return 'Esta cuenta está desactivada. Habla con un administrador.';
+  if (/fetch|network/i.test(m)) return 'Sin conexión con el servidor. Revisa tu internet.';
+  return m || 'No se pudo completar la operación.';
+}
 
 export function crearAdaptadorSupabase() {
   const sb = createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -68,9 +81,46 @@ export function crearAdaptadorSupabase() {
     tipo: 'supabase', etiqueta: 'Sincronizado con Supabase', cliente: sb,
     cargar, guardar, suscribir,
     async sesion() { const { data } = await sb.auth.getSession(); return data.session; },
-    async entrar(correo, clave) { const { error } = await sb.auth.signInWithPassword({ email: correo, password: clave }); if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Correo o contraseña incorrectos.' : error.message); },
-    async enlace(correo) { const { error } = await sb.auth.signInWithOtp({ email: correo, options: { shouldCreateUser: false, emailRedirectTo: window.location.origin + window.location.pathname } }); if (error) throw new Error(error.message); },
+    async entrar(usuario, clave) {
+      if (!USUARIO_VALIDO.test(String(usuario).trim())) throw new Error('Escribe tu usuario (sin espacios ni acentos).');
+      const { error } = await sb.auth.signInWithPassword({ email: correoDeUsuario(usuario), password: clave });
+      if (error) throw new Error(mensajeAuth(error));
+    },
     async salir() { await sb.auth.signOut(); },
     alCambiarSesion(cb) { const { data } = sb.auth.onAuthStateChange((_e, s) => cb(s)); return () => data.subscription.unsubscribe(); },
+
+    /* ---------- Usuarios ---------- */
+    /** Perfil de quien tiene la sesión abierta (null si no tiene perfil en merla_usuarios). */
+    async perfil() {
+      const { data: ses } = await sb.auth.getSession();
+      const id = ses.session?.user?.id; if (!id) return null;
+      const { data, error } = await sb.from('merla_usuarios').select(PERFIL).eq('id', id).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async usuarios() {
+      const { data, error } = await sb.from('merla_usuarios').select(PERFIL).order('creado');
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    /** crear · clave · editar — lo ejecuta la función del servidor «merla-usuarios» (solo administradores). */
+    async gestionarUsuario(accion, datos) {
+      const { data, error } = await sb.functions.invoke('merla-usuarios', { body: { accion, ...datos } });
+      if (error) {
+        let msg = '';
+        try { msg = (await error.context?.json?.())?.error || ''; } catch { /* sin cuerpo JSON */ }
+        if (!msg) msg = /fetch|send|relay/i.test(error.message || '') ? 'No se pudo contactar con la función «merla-usuarios». Comprueba que esté publicada en Supabase (ver la guía).' : error.message;
+        throw new Error(msg);
+      }
+      return data;
+    },
+    async cambiarMiClave(actual, nueva) {
+      const { data: ses } = await sb.auth.getSession();
+      const correo = ses.session?.user?.email; if (!correo) throw new Error('Tu sesión terminó. Vuelve a entrar.');
+      const { error: e1 } = await sb.auth.signInWithPassword({ email: correo, password: actual });
+      if (e1) throw new Error(/invalid login/i.test(e1.message) ? 'La contraseña actual no es correcta.' : mensajeAuth(e1));
+      const { error } = await sb.auth.updateUser({ password: nueva });
+      if (error) throw new Error(/different|same/i.test(error.message) ? 'La nueva contraseña debe ser distinta de la actual.' : mensajeAuth(error));
+    },
   };
 }

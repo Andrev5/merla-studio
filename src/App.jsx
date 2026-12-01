@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Home, Package, BookOpen, ChefHat, Gift, ShoppingBag, FileText, TrendingUp, Settings, MoreHorizontal, LogOut, Cloud, HardDrive } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Home, Package, BookOpen, ChefHat, Gift, ShoppingBag, FileText, TrendingUp, Settings, MoreHorizontal, LogOut, Cloud, HardDrive, Eye, EyeOff } from 'lucide-react';
 import { useStore } from './data/store.jsx';
 import { Emblema, Boton, Modal, Campo, Entrada, useUI, cx } from './components/ui.jsx';
 import { setMoneda } from './lib/calc.js';
@@ -36,27 +36,77 @@ export default function App({ adaptador, StoreProvider }) {
   return <StoreProvider adaptador={adaptador}><Shell /></StoreProvider>;
 }
 
-/* ---------- Acceso privado (solo con Supabase) ---------- */
+/* ---------- Acceso privado (solo con Supabase): usuario + contraseña ---------- */
+const SesionCtx = createContext(null);
+/** { perfil, recargarPerfil } con Supabase; null en modo local. */
+export const useSesion = () => useContext(SesionCtx);
+const Cargando = () => <div className="min-h-screen grid place-items-center text-topo">Cargando…</div>;
+const ULTIMO = 'merla-ultimo-usuario';
+
 function Acceso({ adaptador, children }) {
   const [sesion, setSesion] = useState(undefined);
-  const [correo, setCorreo] = useState(''); const [clave, setClave] = useState(''); const [msg, setMsg] = useState(''); const [cargando, setCargando] = useState(false);
+  const [perfil, setPerfil] = useState(undefined); // undefined = cargando · null = sin perfil
+  const [errorPerfil, setErrorPerfil] = useState('');
+  const uid = sesion?.user?.id;
   useEffect(() => { adaptador.sesion().then(setSesion); return adaptador.alCambiarSesion(setSesion); }, [adaptador]);
-  if (sesion === undefined) return <div className="min-h-screen grid place-items-center text-topo">Cargando…</div>;
-  if (sesion) return children;
-  const entrar = async (e) => { e.preventDefault(); setCargando(true); setMsg(''); try { await adaptador.entrar(correo.trim(), clave); } catch (err) { setMsg(err.message); } setCargando(false); };
-  const enlace = async () => { if (!correo.includes('@')) return setMsg('Escribe tu correo primero.'); setCargando(true); try { await adaptador.enlace(correo.trim()); setMsg('Te enviamos un enlace de acceso. Revisa tu correo.'); } catch (err) { setMsg(err.message); } setCargando(false); };
+  const recargarPerfil = useCallback(async () => {
+    try { setErrorPerfil(''); setPerfil(await adaptador.perfil()); } catch (e) { setErrorPerfil(e.message); setPerfil(null); }
+  }, [adaptador]);
+  // El perfil se pide solo cuando cambia la persona (no en cada renovación del token)
+  useEffect(() => { setPerfil(undefined); if (uid) recargarPerfil(); }, [uid, recargarPerfil]);
+  const ctx = useMemo(() => ({ perfil, recargarPerfil }), [perfil, recargarPerfil]);
+
+  if (sesion === undefined) return <Cargando />;
+  if (!sesion) return <FormularioAcceso adaptador={adaptador} />;
+  if (perfil === undefined) return <Cargando />;
+  if (!perfil?.activo) return (
+    <PantallaAcceso>
+      <h1 className="font-serif text-2xl text-cacao text-center">Sin acceso</h1>
+      <p className="text-sm text-topo text-center" role="alert">{errorPerfil ? `No se pudo comprobar tu usuario: ${errorPerfil}` : perfil ? 'Tu cuenta está desactivada. Habla con un administrador.' : 'Tu cuenta no tiene acceso a MERLA Studio. Habla con un administrador.'}</p>
+      {errorPerfil && <Boton variante="secundario" onClick={recargarPerfil}>Reintentar</Boton>}
+      <Boton onClick={() => adaptador.salir()}>Cerrar sesión</Boton>
+    </PantallaAcceso>
+  );
+  return <SesionCtx.Provider value={ctx}>{children}</SesionCtx.Provider>;
+}
+
+function PantallaAcceso({ children, onSubmit }) {
+  const Comp = onSubmit ? 'form' : 'div';
   return (
     <main className="min-h-screen grid place-items-center bg-burdeos px-4">
-      <form onSubmit={entrar} className="w-full max-w-sm bg-superficie rounded-3xl p-7 shadow-2xl flex flex-col gap-4">
+      <Comp onSubmit={onSubmit} className="w-full max-w-sm bg-superficie rounded-3xl p-7 shadow-2xl flex flex-col gap-4">
         <div className="flex flex-col items-center text-burdeos"><Emblema className="w-14 h-14" /><p className="font-serif text-3xl tracking-[0.18em] mt-2">MERLA</p><p className="font-script text-2xl -mt-1 text-oro-oscuro">Studio</p></div>
-        <p className="text-sm text-topo text-center">Acceso privado para el equipo de Maison Merla.</p>
-        <Campo etiqueta="Correo"><Entrada type="email" autoComplete="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required /></Campo>
-        <Campo etiqueta="Contraseña"><Entrada type="password" autoComplete="current-password" value={clave} onChange={(e) => setClave(e.target.value)} /></Campo>
-        {msg && <p className="text-sm text-burdeos" role="alert">{msg}</p>}
-        <Boton type="submit" disabled={cargando || !clave}>Entrar</Boton>
-        <Boton variante="fantasma" onClick={enlace} disabled={cargando}>Enviarme un enlace de acceso</Boton>
-      </form>
+        {children}
+      </Comp>
     </main>
+  );
+}
+
+function FormularioAcceso({ adaptador }) {
+  const [usuario, setUsuario] = useState(() => { try { return localStorage.getItem(ULTIMO) || ''; } catch { return ''; } });
+  const [clave, setClave] = useState(''); const [ver, setVer] = useState(false);
+  const [msg, setMsg] = useState(''); const [cargando, setCargando] = useState(false);
+  const entrar = async (e) => {
+    e.preventDefault(); setCargando(true); setMsg('');
+    try { await adaptador.entrar(usuario.trim(), clave); try { localStorage.setItem(ULTIMO, usuario.trim()); } catch { /* */ } }
+    catch (err) { setMsg(err.message); setClave(''); setCargando(false); }
+  };
+  return (
+    <PantallaAcceso onSubmit={entrar}>
+      <p className="text-sm text-topo text-center">Acceso privado para el equipo de Maison Merla.</p>
+      <Campo etiqueta="Usuario"><Entrada name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={usuario} onChange={(e) => setUsuario(e.target.value)} required autoFocus={!usuario} /></Campo>
+      <Campo etiqueta="Contraseña">
+        {(id) => (
+          <div className="relative">
+            <Entrada id={id} name="password" type={ver ? 'text' : 'password'} autoComplete="current-password" className="pr-12" value={clave} onChange={(e) => setClave(e.target.value)} required autoFocus={!!usuario} />
+            <button type="button" onClick={() => setVer(!ver)} className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 grid place-items-center text-topo hover:text-burdeos" aria-label={ver ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{ver ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+          </div>
+        )}
+      </Campo>
+      {msg && <p className="text-sm text-burdeos font-semibold" role="alert">{msg}</p>}
+      <Boton type="submit" disabled={cargando || !usuario.trim() || !clave}>{cargando ? 'Entrando…' : 'Entrar'}</Boton>
+      <p className="text-xs text-topo text-center">¿Olvidaste tu contraseña? Pide a un administrador que la restablezca.</p>
+    </PantallaAcceso>
   );
 }
 
@@ -68,16 +118,12 @@ function Shell() {
   const [params, setParams] = useState({});
   const [mas, setMas] = useState(false);
   const [usuarioId, setUsuarioId] = useState(() => { try { return localStorage.getItem('merla-usuario') || ''; } catch { return ''; } });
-  const [correoSesion, setCorreoSesion] = useState(null);
+  const perfil = useSesion()?.perfil; // con Supabase: la persona que inició sesión
 
   useEffect(() => { const f = () => { setRuta(rutaHash()); window.scrollTo(0, 0); }; window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
-  useEffect(() => { if (adaptador.tipo === 'supabase') adaptador.sesion().then((s) => setCorreoSesion(s?.user?.email || null)); }, [adaptador]);
 
   const usuarios = state.ajustes.usuarios || [];
-  const usuario = useMemo(() => {
-    if (correoSesion) return usuarios.find((u) => u.email && u.email.toLowerCase() === correoSesion.toLowerCase()) || { nombre: correoSesion.split('@')[0], saludo: 'Hola' };
-    return usuarios.find((u) => u.id === usuarioId) || null;
-  }, [usuarios, usuarioId, correoSesion]);
+  const usuario = useMemo(() => perfil || usuarios.find((u) => u.id === usuarioId) || null, [perfil, usuarios, usuarioId]);
 
   const nav = useMemo(() => ({ ruta, params, usuario, ir: (r, p = {}) => { setParams(p); if (window.location.hash.slice(1) === r) { setRuta(r); window.scrollTo(0, 0); } else window.location.hash = r; setMas(false); } }), [ruta, params, usuario]);
   const R = RUTAS.find((r) => r.id === ruta) || RUTAS[0];

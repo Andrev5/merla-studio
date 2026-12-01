@@ -31,6 +31,8 @@ export function StoreProvider({ adaptador = adaptadorLocal, children }) {
   const [error, setError] = useState(null);
   const [guardado, setGuardado] = useState('ok'); // ok | guardando | error
   const previo = useRef(null);
+  // Última versión del estado: todas las operaciones parten de aquí (ver commit)
+  const ref = useRef(null);
 
   useEffect(() => {
     let vivo = true;
@@ -40,7 +42,10 @@ export function StoreProvider({ adaptador = adaptadorLocal, children }) {
       previo.current = s ? inicial : null;
       setState(inicial);
     }).catch((e) => setError(e.message));
-    const off = adaptador.suscribir?.((remoto) => { setState(normalizar(remoto)); previo.current = normalizar(remoto); });
+    // Cambio llegado de otro dispositivo: pasa a ser la versión más reciente.
+    // Sin esto, la siguiente operación local partiría del estado anterior y,
+    // al guardar, borraría o pisaría lo que hizo la otra persona.
+    const off = adaptador.suscribir?.((remoto) => { const r = normalizar(remoto); ref.current = r; previo.current = r; setState(r); });
     return () => { vivo = false; off?.(); };
   }, [adaptador]);
 
@@ -55,7 +60,6 @@ export function StoreProvider({ adaptador = adaptadorLocal, children }) {
   }, [state, adaptador]);
 
   // Todas las mutaciones calculan el siguiente estado de forma síncrona sobre la última versión
-  const ref = useRef(null);
   if (state && (!ref.current || (state._t || 0) >= (ref.current._t || 0))) ref.current = state;
   const commit = useCallback((next) => { next._t = Date.now(); ref.current = next; setState(next); return next; }, []);
   const actual = () => ref.current;
