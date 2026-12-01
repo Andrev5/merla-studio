@@ -68,6 +68,8 @@ grant usage on schema public to authenticated;
 grant select, insert, update, delete on public.merla_registros to authenticated;
 grant select on public.merla_usuarios to authenticated;
 revoke insert, update, delete on public.merla_usuarios from authenticated;
+-- La función «merla-usuarios» trabaja con el rol de servicio: también necesita permisos explícitos
+grant select, insert, update, delete on public.merla_usuarios, public.merla_registros to service_role;
 revoke all on public.merla_registros, public.merla_usuarios from anon;
 
 -- Versiones anteriores usaban una lista de correos; ya no se necesita
