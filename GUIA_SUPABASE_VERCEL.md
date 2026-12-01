@@ -67,6 +67,15 @@ Cualquier persona puede usar **Cambiar mi contraseña** en ese mismo panel.
 
 Cada vez que cambies algo en GitHub, la app se vuelve a publicar sola.
 
+## 4C. Publicar en GitHub Pages (la opción elegida)
+El archivo `.github/workflows/publicar.yml` ya está en el proyecto: en cada cambio a `main` ejecuta las pruebas, compila la app conectada a Supabase y la publica.
+1. GitHub Pages gratis exige que el repositorio sea **público**: GitHub → repositorio → **Settings → General → Danger Zone → Change visibility → Public**. El código no contiene contraseñas ni claves secretas; los datos siguen protegidos en Supabase.
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. **Actions → Publicar en GitHub Pages → Run workflow** (o sube cualquier cambio).
+4. Dirección: `https://andrev5.github.io/merla-studio/`.
+
+Las condiciones de GitHub Pages no están pensadas para herramientas comerciales; si el negocio crece, pásate a Cloudflare Pages (4B).
+
 ## 5. Instalar la app en los teléfonos
 - **iPhone**: abre la dirección en **Safari** → botón Compartir → **Añadir a pantalla de inicio**.
 - **Android**: abre en **Chrome** → menú ⋮ → **Instalar app**.
