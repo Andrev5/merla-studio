@@ -16,10 +16,23 @@ Tiempo estimado: 30–45 minutos. No necesitas programar: solo copiar, pegar y h
 
 ## 2. Crear la base de datos privada
 1. Menú izquierdo → **SQL Editor** → *New query*.
-2. Abre el archivo `supabase/esquema.sql`, copia todo el contenido y pégalo.
-3. Pulsa **Run**. Debe decir *Success*.
+2. Abre el archivo `supabase/esquema.sql`, copia todo el contenido, pégalo y pulsa **Run**. Debe decir *Success*.
+3. *New query* otra vez: pega todo `supabase/tablas.sql` y pulsa **Run**.
 
-Qué hace: crea la tabla de datos de la app, la tabla de usuarios (`merla_usuarios`) y reglas de seguridad: **solo los usuarios activos de esa tabla pueden leer o escribir**. Cualquier otra persona, aunque tenga la dirección de la app, no ve nada.
+Qué hace:
+- `esquema.sql`: la tabla de usuarios (`merla_usuarios`) y la regla de acceso: **solo los usuarios activos pueden leer o escribir**. Cualquier otra persona, aunque tenga la dirección de la app, no ve nada.
+- `tablas.sql`: una tabla por cada tipo de dato, visibles en **Table Editor**:
+
+| Módulo | Tablas |
+|---|---|
+| Inventario | `ingredientes`, `compras` → `compra_lineas`, `insumos` → `insumo_opciones`, `equipos` |
+| Recetas | `recetas` → `receta_ingredientes`, `receta_empaques`, `receta_pasos`; `lab_pruebas`; `producciones` → `produccion_consumo` |
+| Colecciones | `colecciones`, `cajas` |
+| Pedidos | `clientes`, `pedidos` → `pedido_items` → `pedido_item_contenido` |
+| Facturas | `facturas` → `factura_lineas` |
+| Otros | `tareas`, `merla_documentos` (ajustes, proyección, simulador) |
+
+La app guarda a través de la función `merla_guardar`, que escribe cada registro con todas sus líneas en una sola operación (o todo o nada). Las tablas se pueden **consultar** libremente (Table Editor o SQL), pero los cambios hazlos desde la app. Si vienes de una versión anterior, `tablas.sql` pasa tus datos a las tablas nuevas y conserva la tabla antigua como `merla_registros_antiguo`.
 
 ## 3. Crear los dos primeros usuarios y cerrar el registro
 En MERLA Studio cada persona entra con un **usuario** y una **contraseña**. Supabase necesita un correo por cuenta, así que se usa uno interno con la forma `usuario@usuarios.merla-studio.app` (en minúsculas). No es un buzón real y nunca recibe correos.

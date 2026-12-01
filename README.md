@@ -7,6 +7,7 @@ Aplicación web progresiva (PWA) **privada** para la gestión interna de Maison 
 npm install
 npm run dev        # abre http://localhost:5173
 npm test           # pruebas de cálculos (11)
+npm run test:db    # pruebas de la base de datos en un PostgreSQL local (PGlite)
 npm run build      # versión para publicar → carpeta dist/
 ```
 Sin configuración, los datos se guardan en el navegador (con datos de ejemplo marcados) y no se piden contraseñas. Para tener la base de datos compartida e **inicio de sesión con usuario y contraseña**, sigue **GUIA_SUPABASE_VERCEL.md**.
@@ -39,13 +40,16 @@ src/
                             · Ajustes (+Usuarios)
 public/  icons/ (emblema)  img/ (fotos)  ocr/ (lector de facturas)
 supabase/
-├── esquema.sql             base de datos privada: datos, usuarios y seguridad por filas
+├── esquema.sql             usuarios y regla de acceso (seguridad por filas)
+├── tablas.sql              tablas del negocio + merla_guardar / merla_cargar + migración
 ├── primeros-usuarios.sql   perfiles de los dos primeros administradores
 └── functions/merla-usuarios/  función del servidor: crear usuarios, contraseñas, activar/desactivar
 ```
 
 ### Modelo de datos
 Colecciones (todas con crear/editar/duplicar/eliminar): `ingredientes`, `compras`, `recetas`, `lab`, `producciones`, `colecciones`, `cajas`, `clientes`, `pedidos`, `facturas`, `tareas`, `equipos`, `insumos`. Documentos: `ajustes`, `proyeccion`, `simulador`.
+
+En Supabase cada colección es una tabla con columnas tipadas y relaciones (las listas internas —líneas de compra, ingredientes y pasos de receta, productos de pedido, líneas de factura— van en tablas hijas). La app usa `merla_cargar()` y `merla_guardar(cambios)` (ver `supabase/tablas.sql`); la columna `extra` de cada tabla conserva cualquier campo sin columna propia. `npm run test:db` comprueba que todos los datos de ejemplo vuelven idénticos.
 
 - **Ingrediente**: nombre, categoría, unidad base (g/ml/u), cantidad, mínimo, costo por unidad base (promedio ponderado de compras), vencimiento, proveedor, densidad opcional, alias aprendidos.
 - **Compra**: fecha, proveedor, número, foto, líneas (texto de factura, ingrediente, cantidad, unidad, total), estado borrador/confirmada. Confirmar suma al inventario una sola vez; «Corregir» revierte y reabre.

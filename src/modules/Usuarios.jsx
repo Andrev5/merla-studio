@@ -128,7 +128,8 @@ function FormUsuario({ inicial, esYo, onCerrar, onGuardar }) {
   const [intentado, setIntentado] = useState(false);
   const { ocupado, error, enviar } = useEnvio(onGuardar);
   const nuevo = !d.id;
-  const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
+  // Actualización funcional: dos campos rellenados a la vez (autocompletar) no se pisan
+  const set = (k) => (e) => { const v = e.target.value; setD((x) => ({ ...x, [k]: v })); };
   const errUsuario = nuevo && !USUARIO_VALIDO.test(d.usuario.trim()) ? 'De 3 a 30 caracteres: letras, números, punto, guion o guion bajo. Sin espacios ni acentos.' : '';
   const errNombre = !d.nombre.trim() ? 'Escribe el nombre.' : '';
   const errClave = nuevo ? errorClave(d.clave, d.clave2) : '';
@@ -147,8 +148,8 @@ function FormUsuario({ inicial, esYo, onCerrar, onGuardar }) {
           <Selector value={d.rol} onChange={set('rol')} disabled={esYo}>{Object.entries(ROLES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Selector>
         </Campo>
         {nuevo && <>
-          <div className="col-span-2"><CampoClave etiqueta="Contraseña" valor={d.clave} onCambio={(v) => setD({ ...d, clave: v })} ayuda="Mínimo 8 caracteres." error={intentado && d.clave.length < 8 ? 'Mínimo 8 caracteres.' : ''} /></div>
-          <div className="col-span-2"><CampoClave etiqueta="Repite la contraseña" valor={d.clave2} onCambio={(v) => setD({ ...d, clave2: v })} error={intentado && d.clave.length >= 8 ? errClave : ''} /></div>
+          <div className="col-span-2"><CampoClave etiqueta="Contraseña" valor={d.clave} onCambio={(v) => setD((x) => ({ ...x, clave: v }))} ayuda="Mínimo 8 caracteres." error={intentado && d.clave.length < 8 ? 'Mínimo 8 caracteres.' : ''} /></div>
+          <div className="col-span-2"><CampoClave etiqueta="Repite la contraseña" valor={d.clave2} onCambio={(v) => setD((x) => ({ ...x, clave2: v }))} error={intentado && d.clave.length >= 8 ? errClave : ''} /></div>
         </>}
         {error && <p className="col-span-2 text-sm text-burdeos font-semibold" role="alert">{error}</p>}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />

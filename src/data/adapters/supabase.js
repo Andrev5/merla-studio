@@ -1,10 +1,14 @@
 /* =========================================================
    Adaptador Supabase (usuarios privados con contraseña)
    ---------------------------------------------------------
-   Tabla única `merla_registros` (coleccion, id, datos jsonb).
-   Solo los usuarios activos de `merla_usuarios` pueden leer/escribir
-   (Row Level Security). Ver supabase/esquema.sql y la guía.
-   Guarda únicamente los registros que cambiaron (diff).
+   Cada tipo de dato vive en su tabla (ingredientes, compras,
+   recetas, pedidos, facturas…; ver supabase/tablas.sql).
+   La app no escribe en las tablas directamente: llama a
+     • merla_cargar()           → todos los datos en el formato de la app
+     • merla_guardar(cambios)   → guarda en UNA transacción los registros
+                                  que cambiaron (con sus líneas), borra y
+                                  actualiza ajustes
+   Solo los usuarios activos de `merla_usuarios` pueden hacerlo.
    Cada persona entra con USUARIO + contraseña; Supabase Auth
    necesita un correo, así que se usa uno interno:
    <usuario>@usuarios.merla-studio.app (no recibe correos).
@@ -15,7 +19,11 @@ import { USUARIO_VALIDO, correoDeUsuario } from '../../lib/usuarios.js';
 const URL = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const DOCS = ['ajustes', 'proyeccion', 'simulador', 'meta'];
-const COLS = ['ingredientes', 'compras', 'recetas', 'lab', 'producciones', 'colecciones', 'cajas', 'clientes', 'pedidos', 'facturas', 'tareas', 'equipos', 'insumos'];
+// Mismo orden que merla_orden() en la base de datos: primero lo que otros registros referencian
+const COLS = ['ingredientes', 'clientes', 'colecciones', 'insumos', 'equipos', 'recetas', 'cajas', 'compras', 'lab', 'producciones', 'pedidos', 'facturas', 'tareas'];
+const LOTE = 150; // registros por llamada (una importación grande se envía en varias)
+// Identifica este dispositivo: así no recarga al recibir el aviso de sus propios cambios
+const ORIGEN = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const PERFIL = 'id,usuario,nombre,saludo,rol,activo,creado';
 // Dirección (slug) de la función de usuarios en Supabase → Edge Functions
 const FUNCION = import.meta.env.VITE_FUNCION_USUARIOS || 'merla-usuarios';
@@ -32,48 +40,41 @@ function mensajeAuth(error) {
 
 export function crearAdaptadorSupabase() {
   const sb = createClient(URL, KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-  let email = null;
+  const errorDB = (error) => new Error(/merla_cargar|merla_guardar/.test(error.message || '') && /find|exist/i.test(error.message)
+    ? 'La base de datos no está actualizada: ejecuta supabase/tablas.sql en Supabase (ver la guía).'
+    : error.message);
 
   async function cargar() {
-    const { data: ses } = await sb.auth.getSession();
-    email = ses.session?.user?.email || null;
-    const filas = [];
-    for (let desde = 0; ; desde += 1000) {
-      const { data, error } = await sb.from('merla_registros').select('coleccion,id,datos').range(desde, desde + 999);
-      if (error) throw new Error(error.message);
-      filas.push(...data); if (data.length < 1000) break;
-    }
-    const s = Object.fromEntries(COLS.map((c) => [c, []]));
-    for (const f of filas) {
-      if (f.coleccion === '_doc') s[f.id] = f.datos;
-      else if (s[f.coleccion]) s[f.coleccion].push(f.datos);
-    }
-    return s; // vacío la primera vez (no se cargan ejemplos automáticamente)
+    const { data, error } = await sb.rpc('merla_cargar');
+    if (error) throw errorDB(error);
+    return data; // vacío la primera vez (no se cargan ejemplos automáticamente)
   }
 
+  /** Envía solo lo que cambió respecto a la última versión guardada. */
   async function guardar(state, previo) {
-    const upserts = []; const borrar = [];
+    const upserts = []; const borrar = []; const docs = [];
     for (const c of COLS) {
       const antes = new Map((previo?.[c] || []).map((x) => [x.id, JSON.stringify(x)]));
       const ahora = new Set();
-      for (const x of state[c] || []) { ahora.add(x.id); if (antes.get(x.id) !== JSON.stringify(x)) upserts.push({ coleccion: c, id: x.id, datos: x, actualizado_por: email }); }
-      for (const id of antes.keys()) if (!ahora.has(id)) borrar.push({ c, id });
+      for (const x of state[c] || []) { ahora.add(x.id); if (antes.get(x.id) !== JSON.stringify(x)) upserts.push({ coleccion: c, datos: x }); }
+      for (const id of antes.keys()) if (!ahora.has(id)) borrar.push({ coleccion: c, id });
     }
-    for (const d of DOCS) if (state[d] && JSON.stringify(state[d]) !== JSON.stringify(previo?.[d])) upserts.push({ coleccion: '_doc', id: d, datos: state[d], actualizado_por: email });
-    for (let i = 0; i < upserts.length; i += 500) {
-      const { error } = await sb.from('merla_registros').upsert(upserts.slice(i, i + 500), { onConflict: 'coleccion,id' });
-      if (error) throw new Error(error.message);
-    }
-    for (const b of borrar) {
-      const { error } = await sb.from('merla_registros').delete().match({ coleccion: b.c, id: b.id });
-      if (error) throw new Error(error.message);
+    for (const d of DOCS) if (state[d] && JSON.stringify(state[d]) !== JSON.stringify(previo?.[d])) docs.push({ clave: d, datos: state[d] });
+    if (!upserts.length && !borrar.length && !docs.length) return;
+    // Los lotes respetan el orden de COLS, así lo referenciado siempre llega antes
+    for (let i = 0; i < Math.max(upserts.length, 1); i += LOTE) {
+      const ultimo = i + LOTE >= upserts.length;
+      const cambios = { upserts: upserts.slice(i, i + LOTE), ...(ultimo ? { borrar, docs } : {}) };
+      const { error } = await sb.rpc('merla_guardar', { cambios, origen: ORIGEN });
+      if (error) throw errorDB(error);
     }
   }
 
+  /** Cuando otro dispositivo guarda, la base de datos anota un aviso en merla_cambios: recargamos. */
   function suscribir(cb) {
     let t;
-    const canal = sb.channel('merla-cambios').on('postgres_changes', { event: '*', schema: 'public', table: 'merla_registros' }, (p) => {
-      if (p.new?.actualizado_por && p.new.actualizado_por === email) return; // cambio propio
+    const canal = sb.channel('merla-cambios').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'merla_cambios' }, (p) => {
+      if (p.new?.origen === ORIGEN) return; // cambio propio
       clearTimeout(t); t = setTimeout(async () => { try { cb(await cargar()); } catch (e) { console.error(e); } }, 400);
     }).subscribe();
     return () => { clearTimeout(t); sb.removeChannel(canal); };

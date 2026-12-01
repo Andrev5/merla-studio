@@ -11,7 +11,10 @@ DOM = 'usuarios.merla-studio.app'
 CLAVES_PRUEBA = {'LCoronado': 'Prueba-LC-2026', 'AGiron': 'Prueba-AG-2026'}
 AUTH = {}      # email -> {id, password, banned}
 PERFILES = []  # filas de merla_usuarios
-REG = {}       # (coleccion, id) -> datos
+REG = {}       # coleccion -> {id: datos} (en orden de creación), como devuelve merla_cargar()
+DOCS = {}      # ajustes, proyeccion, simulador, meta
+CAMBIOS = []   # avisos de merla_cambios
+COLECCIONES = ['ingredientes', 'clientes', 'colecciones', 'insumos', 'equipos', 'recetas', 'cajas', 'compras', 'lab', 'producciones', 'pedidos', 'facturas', 'tareas']
 TOKENS = {}    # token -> id
 
 def nuevo_auth(email, pw):
@@ -83,14 +86,20 @@ class H(BaseHTTPRequestHandler):
             if 'vnd.pgrst.object' in (self.headers.get('Accept') or ''):
                 return self.out(200, filas[0]) if len(filas) == 1 else self.out(406, {'code': 'PGRST116', 'message': 'no rows'})
             return self.out(200, filas)
-        if p == '/rest/v1/merla_registros':
-            uid = self.uid(); ok = uid and autorizado(uid)
-            if m == 'GET': return self.out(200, [{'coleccion': c, 'id': i, 'datos': d} for (c, i), d in REG.items()] if ok else [])
-            if not ok: return self.out(403, {'code': '42501', 'message': 'new row violates row-level security policy'})
-            if m == 'POST':
-                for f in self.body(): REG[(f['coleccion'], f['id'])] = f['datos']
-                return self.out(201)
-            if m == 'DELETE': REG.pop((q['coleccion'][3:], q['id'][3:]), None); return self.out(204)
+        # ---------- Funciones de datos (misma interfaz que supabase/tablas.sql) ----------
+        if p in ('/rest/v1/rpc/merla_cargar', '/rest/v1/rpc/merla_guardar') and m == 'POST':
+            uid = self.uid()
+            if not (uid and autorizado(uid)): return self.out(403, {'code': '42501', 'message': 'Tu usuario no tiene acceso a MERLA Studio.'})
+            if p.endswith('merla_cargar'):
+                return self.out(200, {**{c: list(REG.get(c, {}).values()) for c in COLECCIONES}, **DOCS})
+            b = self.body() or {}; cambios = b.get('cambios') or {}
+            for u in cambios.get('upserts', []):
+                if u['coleccion'] not in COLECCIONES: return self.out(400, {'message': f"Colección desconocida: {u['coleccion']}"})
+                REG.setdefault(u['coleccion'], {})[u['datos']['id']] = u['datos']
+            for d in cambios.get('borrar', []): REG.get(d['coleccion'], {}).pop(d['id'], None)
+            for d in cambios.get('docs', []): DOCS[d['clave']] = d['datos']
+            CAMBIOS.append({'origen': b.get('origen'), 'por': uid})
+            return self.out(204)
         # ---------- Función merla-usuarios (misma lógica que supabase/functions/merla-usuarios/index.ts) ----------
         if p == '/functions/v1/merla-usuarios' and m == 'POST':
             uid = self.uid()
