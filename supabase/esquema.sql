@@ -15,18 +15,35 @@ create table if not exists public.merla_usuarios (
   usuario  text not null check (usuario ~ '^[A-Za-z0-9._-]{3,30}$'),
   nombre   text not null,
   saludo   text not null default 'Hola',
-  rol      text not null default 'miembro' check (rol in ('admin', 'miembro')),
+  rol      text not null default 'miembro' check (rol in ('admin', 'miembro', 'visor')),
   activo   boolean not null default true,
   creado   timestamptz not null default now()
 );
+-- Roles:
+--   admin   → todo, y además gestiona usuarios (crear, roles, dar de baja)
+--   miembro → registra y edita todo
+--   visor   → solo ve; sin facturas, compras, finanzas, precios ni costos
+-- (Instalaciones anteriores solo admitían admin/miembro: se actualiza la regla)
+alter table public.merla_usuarios drop constraint if exists merla_usuarios_rol_check;
+alter table public.merla_usuarios add constraint merla_usuarios_rol_check check (rol in ('admin', 'miembro', 'visor'));
 -- El usuario no distingue mayúsculas: «LCoronado» y «lcoronado» son el mismo
 create unique index if not exists merla_usuarios_usuario_unico on public.merla_usuarios (lower(usuario));
 
 -- 2) ¿El usuario conectado tiene acceso? (perfil existente y activo)
---    Los datos del negocio (supabase/tablas.sql) usan esta misma comprobación.
+--    Los datos del negocio (supabase/tablas.sql) usan estas mismas comprobaciones.
 create or replace function public.merla_es_autorizado() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.merla_usuarios u where u.id = auth.uid() and u.activo);
+$$;
+-- Rol del usuario conectado (null si no tiene perfil activo)
+create or replace function public.merla_rol() returns text
+language sql stable security definer set search_path = public as $$
+  select u.rol from public.merla_usuarios u where u.id = auth.uid() and u.activo;
+$$;
+-- ¿Puede registrar y editar datos? (administradores y miembros; el visor no)
+create or replace function public.merla_puede_editar() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.merla_rol() in ('admin', 'miembro'), false);
 $$;
 
 -- 3) Seguridad por filas: sin un usuario activo no se ve nada

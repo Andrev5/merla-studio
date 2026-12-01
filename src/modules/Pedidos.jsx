@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, ChevronLeft, ChevronRight, ShoppingBag, MessageCircle, FileText, Search, Users, Trash2, UserPlus, Gift } from 'lucide-react';
 import { useStore, nuevoId } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, Boton, BotonIcono, Insignia, Campo, Entrada, Selector, Texto, NumeroEntrada, Segmentado, Modal, MenuFila, Vacio, Interruptor, useUI, cx } from '../components/ui.jsx';
 import { totalPedido, fmtUSD, fmtFecha, hoyISO, sumarDias, iso, deISO, r2, mon } from '../lib/calc.js';
@@ -32,20 +33,47 @@ export function useCambiarEstado() {
 export default function Pedidos() {
   const { state } = useStore();
   const nav = useNav();
+  const { puedeEditar } = usePermisos();
   const [vista, setVista] = useState(nav.params.vista || 'lista');
   const [edit, setEdit] = useState(null);
   useEffect(() => { if (nav.params.pedidoId) { const p = state.pedidos.find((x) => x.id === nav.params.pedidoId); if (p) setEdit(p); } }, [nav.params.pedidoId]); // eslint-disable-line
   const nuevo = () => setEdit({ numero: siguientePedido(state.pedidos), clienteId: '', fecha: sumarDias(hoyISO(), 1), hora: '15:00', estado: 'Pendiente', descuento: 0, notas: '', pagado: false, items: [] });
   return (
     <>
-      <Encabezado titulo="Pedidos" subtitulo="Lista, calendario de entregas, historial y clientes." acciones={<><Boton variante="secundario" icono={Gift} onClick={() => nav.ir('colecciones')}>Arma tu caja</Boton><Boton icono={Plus} onClick={nuevo}>Nuevo pedido</Boton></>} />
+      <Encabezado titulo="Pedidos" subtitulo="Lista, calendario de entregas, historial y clientes." acciones={puedeEditar && <><Boton variante="secundario" icono={Gift} onClick={() => nav.ir('colecciones')}>Arma tu caja</Boton><Boton icono={Plus} onClick={nuevo}>Nuevo pedido</Boton></>} />
       <Segmentado etiqueta="Vista" className="mb-4 max-w-full overflow-x-auto" opciones={[{ valor: 'lista', texto: 'Lista' }, { valor: 'calendario', texto: 'Calendario' }, { valor: 'historial', texto: 'Historial' }, { valor: 'clientes', texto: 'Clientes' }]} valor={vista} onCambio={setVista} />
       {vista === 'lista' && <Lista onEditar={setEdit} />}
       {vista === 'calendario' && <Calendario onEditar={setEdit} />}
       {vista === 'historial' && <Historial onEditar={setEdit} />}
       {vista === 'clientes' && <Clientes />}
-      {edit && <FormPedido inicial={edit} onCerrar={() => setEdit(null)} />}
+      {edit && (puedeEditar ? <FormPedido inicial={edit} onCerrar={() => setEdit(null)} /> : <DetallePedido p={edit} onCerrar={() => setEdit(null)} />)}
     </>
+  );
+}
+
+/** Pedido en solo lectura (rol «visor»): qué, para quién y cuándo; sin precios ni pagos. */
+function DetallePedido({ p, onCerrar }) {
+  const { state } = useStore();
+  const cliente = state.clientes.find((c) => c.id === p.clienteId);
+  return (
+    <Modal abierto ancho="max-w-xl" titulo={`Pedido ${p.numero}`} onCerrar={onCerrar} pie={<Boton variante="secundario" onClick={onCerrar}>Cerrar</Boton>}>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+        <dt className="text-topo">Cliente</dt><dd className="font-semibold">{cliente?.nombre || 'Sin cliente'}</dd>
+        <dt className="text-topo">Entrega</dt><dd>{fmtFecha(p.fecha, { weekday: 'long', day: 'numeric', month: 'long' })}{p.hora ? ` · ${p.hora}` : ''}</dd>
+        <dt className="text-topo">Estado</dt><dd><Insignia tono={tonoEstado[p.estado]}>{p.estado}</Insignia></dd>
+      </dl>
+      <h3 className="text-xs font-semibold tracking-[0.14em] uppercase mt-5 mb-2">Productos</h3>
+      <ul className="flex flex-col gap-2">
+        {p.items.map((it, i) => (
+          <li key={it.id || i} className="rounded-xl bg-white border border-lino/60 p-2.5 text-sm">
+            <span className="font-semibold">{Number(it.cantidad) > 1 ? `${it.cantidad} × ` : ''}{it.nombre || 'Producto'}</span>
+            {it.contenido?.length > 0 && <span className="block text-xs text-topo">{it.contenido.map((c) => `${c.cantidad} ${c.nombre}`).join(', ')}</span>}
+          </li>
+        ))}
+        {!p.items.length && <li className="text-sm text-topo">Sin productos.</li>}
+      </ul>
+      {p.notas && <p className="text-sm mt-4 rounded-xl bg-crema/70 border border-lino/60 p-3 whitespace-pre-line">{p.notas}</p>}
+    </Modal>
   );
 }
 
@@ -54,6 +82,7 @@ function TarjetaPedido({ p, onEditar }) {
   const { confirmar, avisar } = useUI();
   const nav = useNav();
   const cambiar = useCambiarEstado();
+  const { puedeEditar, veFinanzas } = usePermisos();
   const cliente = state.clientes.find((c) => c.id === p.clienteId);
   const factura = state.facturas.find((f) => f.pedidoId === p.id);
   return (
@@ -63,7 +92,7 @@ function TarjetaPedido({ p, onEditar }) {
         <button className="flex-1 min-w-0 text-left" onClick={() => onEditar(p)}>
           <span className="block font-semibold">{p.numero} · {cliente?.nombre || 'Sin cliente'}</span>
           <span className="block text-xs text-topo truncate">{p.items.map((it) => `${it.cantidad > 1 ? it.cantidad + ' × ' : ''}${it.nombre}`).join(', ') || 'Sin productos'}</span>
-          <span className="block text-sm font-semibold tabular-nums mt-0.5">{fmtUSD(totalPedido(p))} {p.pagado && <Insignia tono="ok" className="ml-1">Pagado</Insignia>} {factura && <Insignia tono="neutro" className="ml-1">{factura.numero}</Insignia>}</span>
+          {veFinanzas && <span className="block text-sm font-semibold tabular-nums mt-0.5">{fmtUSD(totalPedido(p))} {p.pagado && <Insignia tono="ok" className="ml-1">Pagado</Insignia>} {factura && <Insignia tono="neutro" className="ml-1">{factura.numero}</Insignia>}</span>}
         </button>
         <MenuFila etiqueta={`pedido ${p.numero}`} onEditar={() => onEditar(p)}
           extra={[
@@ -74,7 +103,7 @@ function TarjetaPedido({ p, onEditar }) {
           onEliminar={async () => { if (await confirmar({ titulo: `Eliminar pedido ${p.numero}`, texto: p.empaqueDescontado ? 'El empaque descontado al entregarlo no se devolverá al inventario. Para devolverlo, cambia antes el estado.' : 'Se eliminará el pedido.', boton: 'Eliminar', peligro: true })) remove('pedidos', p.id); }} />
       </div>
       <div className="flex items-center gap-2 mt-2.5">
-        <Selector aria-label={`Estado del pedido ${p.numero}`} value={p.estado} onChange={(e) => cambiar(p, e.target.value)} className="!min-h-[38px] !w-auto text-xs font-semibold">{ESTADOS.map((s) => <option key={s}>{s}</option>)}</Selector>
+        {puedeEditar && <Selector aria-label={`Estado del pedido ${p.numero}`} value={p.estado} onChange={(e) => cambiar(p, e.target.value)} className="!min-h-[38px] !w-auto text-xs font-semibold">{ESTADOS.map((s) => <option key={s}>{s}</option>)}</Selector>}
         <Insignia tono={tonoEstado[p.estado]}>{p.estado}</Insignia>
       </div>
     </Tarjeta>
@@ -139,6 +168,7 @@ function Historial({ onEditar }) {
   const { state } = useStore();
   const [q, setQ] = useState('');
   const [estado, setEstado] = useState('Entregado');
+  const { veFinanzas } = usePermisos();
   const nombre = (id) => state.clientes.find((c) => c.id === id)?.nombre || '';
   const lista = state.pedidos.filter((p) => (estado === 'Todos' ? true : p.estado === estado)).filter((p) => !q || `${p.numero} ${nombre(p.clienteId)}`.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.fecha.localeCompare(a.fecha));
   return (
@@ -147,11 +177,11 @@ function Historial({ onEditar }) {
         <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Buscar</span><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-topo" /><Entrada className="pl-9" placeholder="Buscar por número o cliente" value={q} onChange={(e) => setQ(e.target.value)} /></label>
         <Segmentado etiqueta="Estado" opciones={['Entregado', 'Cancelado', 'Todos']} valor={estado} onCambio={setEstado} />
       </div>
-      <p className="text-sm text-topo mb-2">{lista.length} pedidos · {fmtUSD(lista.reduce((a, p) => a + totalPedido(p), 0))}</p>
+      <p className="text-sm text-topo mb-2">{lista.length} pedidos{veFinanzas && ` · ${fmtUSD(lista.reduce((a, p) => a + totalPedido(p), 0))}`}</p>
       <Tarjeta className="p-3"><div className="scroll-x"><table className="tabla">
-        <thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Productos</th><th className="n">Total</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Pedido</th><th>Fecha</th><th>Cliente</th><th>Productos</th>{veFinanzas && <th className="n">Total</th>}<th>Estado</th></tr></thead>
         <tbody>{lista.slice(0, 200).map((p) => (
-          <tr key={p.id} className="cursor-pointer" onClick={() => onEditar(p)}><td className="font-semibold"><button className="hover:underline">{p.numero}</button></td><td>{fmtFecha(p.fecha, { day: 'numeric', month: 'short', year: '2-digit' })}</td><td>{nombre(p.clienteId)}</td><td className="text-xs text-topo max-w-[260px] truncate">{p.items.map((i) => i.nombre).join(', ')}</td><td className="n font-semibold">{fmtUSD(totalPedido(p))}</td><td><Insignia tono={tonoEstado[p.estado]}>{p.estado}</Insignia></td></tr>
+          <tr key={p.id} className="cursor-pointer" onClick={() => onEditar(p)}><td className="font-semibold"><button className="hover:underline">{p.numero}</button></td><td>{fmtFecha(p.fecha, { day: 'numeric', month: 'short', year: '2-digit' })}</td><td>{nombre(p.clienteId)}</td><td className="text-xs text-topo max-w-[260px] truncate">{p.items.map((i) => i.nombre).join(', ')}</td>{veFinanzas && <td className="n font-semibold">{fmtUSD(totalPedido(p))}</td>}<td><Insignia tono={tonoEstado[p.estado]}>{p.estado}</Insignia></td></tr>
         ))}</tbody>
       </table></div></Tarjeta>
     </>
@@ -162,15 +192,16 @@ function Clientes() {
   const { state, add, update, remove, duplicate } = useStore();
   const { confirmar, avisar } = useUI();
   const [edit, setEdit] = useState(null);
+  const { puedeEditar, veFinanzas } = usePermisos();
   return (
     <>
-      <div className="flex justify-end mb-3"><Boton icono={UserPlus} onClick={() => setEdit({ nombre: '', telefono: '', email: '', notas: '' })}>Nuevo cliente</Boton></div>
+      {puedeEditar && <div className="flex justify-end mb-3"><Boton icono={UserPlus} onClick={() => setEdit({ nombre: '', telefono: '', email: '', notas: '' })}>Nuevo cliente</Boton></div>}
       {!state.clientes.length ? <Vacio icono={Users} titulo="Sin clientes" /> : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {state.clientes.map((c) => { const ps = state.pedidos.filter((p) => p.clienteId === c.id && p.estado === 'Entregado'); return (
             <Tarjeta key={c.id} className="p-3.5 flex items-center gap-3">
               <span className="w-11 h-11 rounded-full bg-burdeos text-crema grid place-items-center font-serif text-xl shrink-0">{c.nombre[0]}</span>
-              <button className="flex-1 min-w-0 text-left" onClick={() => setEdit(c)}><span className="block font-semibold truncate">{c.nombre}</span><span className="block text-xs text-topo">{ps.length} pedidos · {fmtUSD(ps.reduce((a, p) => a + totalPedido(p), 0))}{c.telefono ? ` · ${c.telefono}` : ''}</span></button>
+              <button className="flex-1 min-w-0 text-left" onClick={() => puedeEditar && setEdit(c)}><span className="block font-semibold truncate">{c.nombre}</span><span className="block text-xs text-topo">{ps.length} pedidos{veFinanzas && ` · ${fmtUSD(ps.reduce((a, p) => a + totalPedido(p), 0))}`}{c.telefono ? ` · ${c.telefono}` : ''}</span>{!puedeEditar && c.notas && <span className="block text-xs text-topo mt-0.5">{c.notas}</span>}</button>
               <MenuFila etiqueta={c.nombre} onEditar={() => setEdit(c)} onDuplicar={() => duplicate('clientes', c.id)} onEliminar={async () => { const n = state.pedidos.filter((p) => p.clienteId === c.id).length; if (await confirmar({ titulo: `Eliminar a ${c.nombre}`, texto: n ? `Tiene ${n} pedidos; quedarán como «Sin cliente».` : 'Se eliminará el cliente.', boton: 'Eliminar', peligro: true })) remove('clientes', c.id); }} />
             </Tarjeta>
           ); })}

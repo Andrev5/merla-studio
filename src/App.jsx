@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Home, Package, BookOpen, ChefHat, Gift, ShoppingBag, FileText, TrendingUp, Settings, MoreHorizontal, LogOut, Cloud, HardDrive, Eye, EyeOff } from 'lucide-react';
+import { Home, Package, BookOpen, ChefHat, Gift, ShoppingBag, FileText, TrendingUp, Settings, MoreHorizontal, LogOut, Cloud, HardDrive, Eye, EyeOff, Users } from 'lucide-react';
 import { useStore } from './data/store.jsx';
+import { SesionCtx, useSesion, usePermisos } from './data/sesion.jsx';
+import { rutaPermitida } from './lib/permisos.js';
 import { Emblema, Boton, Modal, Campo, Entrada, useUI, cx } from './components/ui.jsx';
 import { setMoneda } from './lib/calc.js';
 import Dashboard from './modules/Dashboard.jsx';
@@ -12,7 +14,9 @@ import Pedidos from './modules/Pedidos.jsx';
 import Facturas from './modules/Facturas.jsx';
 import Finanzas from './modules/Finanzas.jsx';
 import Ajustes from './modules/Ajustes.jsx';
+import Usuarios from './modules/Usuarios.jsx';
 
+export { useSesion };
 export const RUTAS = [
   { id: 'inicio', texto: 'Inicio', icono: Home, C: Dashboard },
   { id: 'inventario', texto: 'Inventario', icono: Package, C: Inventario },
@@ -23,6 +27,7 @@ export const RUTAS = [
   { id: 'facturas', texto: 'Facturas', icono: FileText, C: Facturas },
   { id: 'finanzas', texto: 'Finanzas', icono: TrendingUp, C: Finanzas },
   { id: 'ajustes', texto: 'Ajustes', icono: Settings, C: Ajustes },
+  { id: 'usuarios', texto: 'Usuarios', icono: Users, C: Usuarios }, // solo con Supabase
 ];
 const MOVIL = ['inicio', 'inventario', 'produccion', 'pedidos'];
 
@@ -37,9 +42,6 @@ export default function App({ adaptador, StoreProvider }) {
 }
 
 /* ---------- Acceso privado (solo con Supabase): usuario + contraseña ---------- */
-const SesionCtx = createContext(null);
-/** { perfil, recargarPerfil } con Supabase; null en modo local. */
-export const useSesion = () => useContext(SesionCtx);
 const Cargando = () => <div className="min-h-screen grid place-items-center text-topo">Cargando…</div>;
 const ULTIMO = 'merla-ultimo-usuario';
 
@@ -119,6 +121,10 @@ function Shell() {
   const [mas, setMas] = useState(false);
   const [usuarioId, setUsuarioId] = useState(() => { try { return localStorage.getItem('merla-usuario') || ''; } catch { return ''; } });
   const perfil = useSesion()?.perfil; // con Supabase: la persona que inició sesión
+  const permisos = usePermisos();
+  // Módulos que ve esta persona (el visor no ve Facturas, Finanzas ni Ajustes)
+  const rutas = useMemo(() => RUTAS.filter((r) => rutaPermitida(r.id, permisos, adaptador.tipo === 'supabase'))
+    .map((r) => (r.id === 'usuarios' && !permisos.esAdmin ? { ...r, texto: 'Mi cuenta' } : r)), [permisos.rol, adaptador.tipo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const f = () => { setRuta(rutaHash()); window.scrollTo(0, 0); }; window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
 
@@ -126,7 +132,7 @@ function Shell() {
   const usuario = useMemo(() => perfil || usuarios.find((u) => u.id === usuarioId) || null, [perfil, usuarios, usuarioId]);
 
   const nav = useMemo(() => ({ ruta, params, usuario, ir: (r, p = {}) => { setParams(p); if (window.location.hash.slice(1) === r) { setRuta(r); window.scrollTo(0, 0); } else window.location.hash = r; setMas(false); } }), [ruta, params, usuario]);
-  const R = RUTAS.find((r) => r.id === ruta) || RUTAS[0];
+  const R = rutas.find((r) => r.id === ruta) || rutas[0];
   const Vista = R.C;
 
   useEffect(() => { document.title = `${R.texto} · MERLA Studio`; }, [R]);
@@ -146,7 +152,7 @@ function Shell() {
           </a>
           <div className="h-px bg-crema/15 mb-4" />
           <nav className="flex flex-col gap-1">
-            {RUTAS.map((r) => (
+            {rutas.map((r) => (
               <a key={r.id} href={`#${r.id}`} onClick={(e) => { e.preventDefault(); nav.ir(r.id); }} aria-current={ruta === r.id ? 'page' : undefined}
                 className={cx('flex items-center gap-3 rounded-xl px-3.5 min-h-[44px] text-sm transition-colors', ruta === r.id ? 'bg-crema text-burdeos font-semibold' : 'text-crema/85 hover:bg-crema/10')}>
                 <r.icono size={19} strokeWidth={1.6} aria-hidden />{r.texto}
@@ -154,7 +160,7 @@ function Shell() {
             ))}
           </nav>
           <div className="mt-auto pt-4 border-t border-crema/15 text-xs text-crema/75 flex flex-col gap-2">
-            <div className="flex items-center gap-2"><span className="w-8 h-8 rounded-full bg-oro text-cacao grid place-items-center font-semibold">{usuario.nombre[0]}</span><span className="font-semibold text-crema">{usuario.nombre}</span></div>
+            <div className="flex items-center gap-2"><span className="w-8 h-8 rounded-full bg-oro text-cacao grid place-items-center font-semibold">{usuario.nombre[0]}</span><span className="font-semibold text-crema">{usuario.nombre}</span>{!permisos.puedeEditar && <span className="ml-auto rounded-full border border-crema/30 px-2 py-0.5 text-[0.65rem]">Solo lectura</span>}</div>
             <EstadoGuardado adaptador={adaptador} guardado={guardado} claro />
             <BotonSalir adaptador={adaptador} onLocal={() => { setUsuarioId(''); try { localStorage.removeItem('merla-usuario'); } catch { /* */ } }} />
           </div>
@@ -168,7 +174,7 @@ function Shell() {
               <span className="w-9 h-9 rounded-full bg-burdeos text-crema grid place-items-center text-sm font-semibold" aria-label={`Usuario: ${usuario.nombre}`}>{usuario.nombre[0]}</span>
             </div>
           </header>
-          {state.meta?.demo && state.ingredientes.some((i) => i.demo) && (
+          {permisos.puedeEditar && state.meta?.demo && state.ingredientes.some((i) => i.demo) && (
             <div className="bg-oro-claro text-oro-oscuro text-xs px-4 py-2 text-center">Estás viendo <strong>datos de ejemplo</strong>. Bórralos en <button className="underline font-semibold" onClick={() => nav.ir('ajustes')}>Ajustes</button> cuando empieces con tus datos reales.</div>
           )}
           <main id="contenido" tabIndex={-1} className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-28 lg:pb-10 focus:outline-none">
@@ -180,7 +186,7 @@ function Shell() {
       {/* Menú inferior (móvil) */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-superficie border-t border-lino/70 pb-[env(safe-area-inset-bottom)]" aria-label="Navegación principal">
         <div className="grid grid-cols-5">
-          {MOVIL.map((id) => { const r = RUTAS.find((x) => x.id === id); const act = ruta === id; return (
+          {MOVIL.map((id) => { const r = rutas.find((x) => x.id === id); if (!r) return null; const act = ruta === id; return (
             <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); nav.ir(id); }} aria-current={act ? 'page' : undefined} className={cx('flex flex-col items-center justify-center gap-0.5 h-16 text-[0.66rem] font-semibold', act ? 'text-burdeos' : 'text-topo')}>
               <span className={cx('grid place-items-center w-11 h-7 rounded-full', act && 'bg-burdeos text-crema')}><r.icono size={19} strokeWidth={1.7} aria-hidden /></span>{r.corto || r.texto}
             </a>
@@ -192,7 +198,7 @@ function Shell() {
       </nav>
       <Modal abierto={mas} titulo="Más módulos" onCerrar={() => setMas(false)}>
         <div className="grid grid-cols-2 gap-2 pb-2">
-          {RUTAS.filter((r) => !MOVIL.includes(r.id)).map((r) => (
+          {rutas.filter((r) => !MOVIL.includes(r.id)).map((r) => (
             <button key={r.id} onClick={() => nav.ir(r.id)} className={cx('flex items-center gap-3 rounded-xl border px-3 min-h-[56px] text-sm font-semibold text-left', ruta === r.id ? 'bg-burdeos text-crema border-burdeos' : 'bg-white border-lino text-cacao')}>
               <r.icono size={20} strokeWidth={1.6} aria-hidden />{r.texto}
             </button>

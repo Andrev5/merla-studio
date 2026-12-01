@@ -14,6 +14,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const DOMINIO = Deno.env.get('MERLA_DOMINIO_USUARIOS') ?? 'usuarios.merla-studio.app';
 const USUARIO = /^[A-Za-z0-9._-]{3,30}$/;
 const SALUDOS = ['Hola', 'Bienvenida', 'Bienvenido'];
+// admin: todo + usuarios · miembro: registra y edita · visor: solo ve, sin información financiera
+const ROLES = ['admin', 'miembro', 'visor'];
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -56,7 +58,7 @@ Deno.serve(async (req) => {
         const clave = validarClave(b.clave);
         const nombre = String(b.nombre ?? '').trim().slice(0, 40) || usuario;
         const saludo = SALUDOS.includes(String(b.saludo)) ? String(b.saludo) : 'Hola';
-        const rol = b.rol === 'admin' ? 'admin' : 'miembro';
+        const rol = ROLES.includes(String(b.rol)) ? String(b.rol) : 'miembro';
 
         const { data: creado, error } = await admin.auth.admin.createUser({
           email: `${usuario.toLowerCase()}@${DOMINIO}`, password: clave, email_confirm: true,
@@ -86,11 +88,11 @@ Deno.serve(async (req) => {
         const cambios: Record<string, unknown> = {};
         if (typeof b.nombre === 'string') { exigir(b.nombre.trim(), 'El nombre no puede quedar vacío.'); cambios.nombre = b.nombre.trim().slice(0, 40); }
         if (typeof b.saludo === 'string' && SALUDOS.includes(b.saludo)) cambios.saludo = b.saludo;
-        if (b.rol === 'admin' || b.rol === 'miembro') cambios.rol = b.rol;
+        if (ROLES.includes(String(b.rol))) cambios.rol = b.rol;
         if (typeof b.activo === 'boolean') cambios.activo = b.activo;
 
         // Nunca quedarse sin un administrador activo
-        const pierdeAdmin = actual.rol === 'admin' && actual.activo && (cambios.rol === 'miembro' || cambios.activo === false);
+        const pierdeAdmin = actual.rol === 'admin' && actual.activo && ((cambios.rol !== undefined && cambios.rol !== 'admin') || cambios.activo === false);
         if (pierdeAdmin) {
           exigir(id !== yo.id, 'No puedes quitarte a ti mismo el rol de administrador ni desactivar tu propia cuenta.');
           const { count } = await admin.from('merla_usuarios').select('id', { count: 'exact', head: true }).eq('rol', 'admin').eq('activo', true);

@@ -1,22 +1,46 @@
 /* =========================================================
-   Usuarios y acceso (con Supabase)
+   Usuarios y acceso (con Supabase) — módulo «Usuarios»
    ---------------------------------------------------------
-   Todos ven el equipo y pueden cambiar su propia contraseña.
-   Los administradores crean usuarios, restablecen contraseñas,
-   cambian roles y desactivan cuentas. Esas acciones las hace la
-   función del servidor «merla-usuarios», que vuelve a comprobar
-   que quien las pide es administrador.
+   Administradores: ven a todo el equipo, crean usuarios,
+   asignan roles (Administrador, Miembro, Visor), restablecen
+   contraseñas y dan de baja o reactivan cuentas. Esas acciones
+   las hace la función del servidor «merla-usuarios», que vuelve
+   a comprobar que quien las pide es administrador.
+   Los demás ven «Mi cuenta» y pueden cambiar su contraseña.
    ========================================================= */
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, KeyRound, UserX, UserCheck, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { Plus, KeyRound, UserX, UserCheck, Eye, EyeOff, ShieldCheck, Users } from 'lucide-react';
 import { useStore } from '../data/store.jsx';
-import { useSesion } from '../App.jsx';
+import { useSesion } from '../data/sesion.jsx';
+import { ROLES } from '../lib/permisos.js';
 import { USUARIO_VALIDO } from '../lib/usuarios.js';
-import { Tarjeta, TituloTarjeta, Boton, Campo, Entrada, Selector, Insignia, Modal, MenuFila, useUI } from '../components/ui.jsx';
+import { Encabezado, Tarjeta, TituloTarjeta, Boton, Campo, Entrada, Selector, Insignia, Modal, MenuFila, Segmentado, useUI } from '../components/ui.jsx';
 
 const SALUDOS = ['Hola', 'Bienvenida', 'Bienvenido'];
-const ROLES = { admin: 'Administrador', miembro: 'Miembro' };
 const errorClave = (c, c2) => (c.length < 8 ? 'Mínimo 8 caracteres.' : c.length > 72 ? 'Máximo 72 caracteres.' : c !== c2 ? 'Las contraseñas no coinciden.' : '');
+const nombreRol = (rol) => ROLES[rol]?.nombre || rol;
+
+export default function Usuarios() {
+  const { perfil } = useSesion();
+  const esAdmin = perfil.rol === 'admin';
+  return (
+    <>
+      <Encabezado titulo={esAdmin ? 'Usuarios y acceso' : 'Mi cuenta'}
+        subtitulo={esAdmin ? 'Crea usuarios, asigna roles y da de baja cuentas. Solo los administradores ven este panel completo.' : 'Tu usuario, tu rol y tu contraseña.'} />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start">
+        <GestionUsuarios />
+        <Tarjeta className="p-4 sm:p-5">
+          <TituloTarjeta>Qué puede hacer cada rol</TituloTarjeta>
+          <ul className="flex flex-col gap-3">
+            {Object.entries(ROLES).map(([k, r]) => (
+              <li key={k} className="flex flex-col gap-1"><span><Insignia tono={r.tono}>{r.nombre}</Insignia>{k === perfil.rol && <span className="text-xs text-topo ml-2">(tu rol)</span>}</span><span className="text-sm text-topo">{r.descripcion}</span></li>
+            ))}
+          </ul>
+        </Tarjeta>
+      </div>
+    </>
+  );
+}
 
 export function GestionUsuarios() {
   const { adaptador } = useStore();
@@ -27,6 +51,7 @@ export function GestionUsuarios() {
   const [form, setForm] = useState(null);       // crear o editar
   const [clave, setClave] = useState(null);     // restablecer la de otra persona
   const [miClave, setMiClave] = useState(false);
+  const [filtro, setFiltro] = useState('activos');
   const esAdmin = perfil.rol === 'admin';
 
   const recargar = useCallback(async () => {
@@ -42,19 +67,25 @@ export function GestionUsuarios() {
   };
   const cambiarActivo = async (u) => {
     const activar = !u.activo;
-    if (!activar && !(await confirmar({ titulo: `Desactivar a ${u.nombre}`, texto: `«${u.usuario}» no podrá volver a entrar hasta que lo reactives. Sus datos y registros se conservan.`, boton: 'Desactivar', peligro: true }))) return;
-    try { await ejecutar('editar', { id: u.id, activo: activar }, activar ? `${u.nombre} puede volver a entrar.` : `${u.nombre} ya no puede entrar.`); }
+    if (!activar && !(await confirmar({ titulo: `Dar de baja a ${u.nombre}`, texto: `«${u.usuario}» no podrá volver a entrar hasta que lo reactives. Sus datos y registros se conservan.`, boton: 'Dar de baja', peligro: true }))) return;
+    try { await ejecutar('editar', { id: u.id, activo: activar }, activar ? `${u.nombre} puede volver a entrar.` : `${u.nombre} quedó de baja: ya no puede entrar.`); }
     catch (e) { avisar(e.message, 'error'); }
   };
+  // Los administradores ven a todo el equipo; los demás, solo su propia cuenta
+  const visibles = (lista || []).filter((u) => (esAdmin ? filtro === 'todos' || (filtro === 'activos' ? u.activo : !u.activo) : u.id === perfil.id));
+  const nBaja = (lista || []).filter((u) => !u.activo).length;
 
   return (
     <Tarjeta className="p-4 sm:p-5" id="ajustes-acceso">
-      <TituloTarjeta accion={<Insignia tono="ok">{ROLES[perfil.rol]}</Insignia>}><span className="inline-flex items-center gap-2"><ShieldCheck size={16} />Usuarios y acceso</span></TituloTarjeta>
+      <TituloTarjeta accion={<Insignia tono={ROLES[perfil.rol]?.tono || 'neutro'}>{nombreRol(perfil.rol)}</Insignia>}><span className="inline-flex items-center gap-2">{esAdmin ? <Users size={16} /> : <ShieldCheck size={16} />}{esAdmin ? 'Equipo' : 'Mi cuenta'}</span></TituloTarjeta>
       {error && <p className="text-sm text-burdeos font-semibold mb-2" role="alert">No se pudo cargar la lista: {error}</p>}
       {!lista && !error && <p className="text-sm text-topo">Cargando usuarios…</p>}
+      {esAdmin && lista && <Segmentado etiqueta="Mostrar" className="mb-3" valor={filtro} onCambio={setFiltro}
+        opciones={[{ valor: 'activos', texto: `Activos (${lista.length - nBaja})` }, { valor: 'baja', texto: `De baja (${nBaja})` }, { valor: 'todos', texto: 'Todos' }]} />}
+      {lista && !visibles.length && <p className="text-sm text-topo">{filtro === 'baja' ? 'No hay cuentas dadas de baja.' : 'No hay usuarios en esta vista.'}</p>}
       {lista && (
         <ul className="flex flex-col gap-2">
-          {lista.map((u) => {
+          {visibles.map((u) => {
             const yo = u.id === perfil.id;
             return (
               <li key={u.id} className="flex items-center gap-3 rounded-xl bg-white border border-lino/60 p-2.5">
@@ -64,14 +95,14 @@ export function GestionUsuarios() {
                   <span className="block text-xs text-topo truncate">{u.usuario}</span>
                 </span>
                 <span className="flex flex-wrap justify-end gap-1">
-                  {u.rol === 'admin' && <Insignia tono="oro">Administrador</Insignia>}
-                  {!u.activo && <Insignia tono="alerta">Desactivado</Insignia>}
+                  <Insignia tono={ROLES[u.rol]?.tono || 'neutro'}>{nombreRol(u.rol)}</Insignia>
+                  {!u.activo && <Insignia tono="alerta">De baja</Insignia>}
                 </span>
                 {esAdmin && (
                   <MenuFila etiqueta={u.usuario} onEditar={() => setForm({ ...u })}
                     extra={[
                       !yo && { texto: 'Restablecer contraseña', icono: KeyRound, fn: () => setClave(u) },
-                      !yo && { texto: u.activo ? 'Desactivar' : 'Reactivar', icono: u.activo ? UserX : UserCheck, fn: () => cambiarActivo(u) },
+                      !yo && { texto: u.activo ? 'Dar de baja' : 'Reactivar', icono: u.activo ? UserX : UserCheck, fn: () => cambiarActivo(u) },
                     ].filter(Boolean)} />
                 )}
               </li>
@@ -83,7 +114,7 @@ export function GestionUsuarios() {
         {esAdmin && <Boton variante="suave" icono={Plus} onClick={() => setForm({ usuario: '', nombre: '', saludo: 'Hola', rol: 'miembro', clave: '', clave2: '' })}>Nuevo usuario</Boton>}
         <Boton variante="fantasma" icono={KeyRound} onClick={() => setMiClave(true)}>Cambiar mi contraseña</Boton>
       </div>
-      <p className="text-xs text-topo mt-3">{esAdmin ? 'Cada persona entra con su usuario y contraseña. Una cuenta desactivada no puede entrar, pero sus registros se conservan.' : 'Solo un administrador puede crear usuarios o restablecer contraseñas.'}</p>
+      <p className="text-xs text-topo mt-3">{esAdmin ? 'Cada persona entra con su usuario y contraseña. Una cuenta dada de baja no puede entrar, pero sus registros se conservan y se puede reactivar.' : 'Si olvidas tu contraseña, un administrador puede restablecerla.'}</p>
 
       {form && <FormUsuario inicial={form} esYo={form.id === perfil.id} onCerrar={() => setForm(null)} onGuardar={async (d) => {
         if (d.id) await ejecutar('editar', { id: d.id, nombre: d.nombre, saludo: d.saludo, rol: d.rol }, 'Usuario actualizado.');
@@ -144,8 +175,8 @@ function FormUsuario({ inicial, esYo, onCerrar, onGuardar }) {
           : <p className="col-span-2 text-sm text-topo">Usuario: <strong className="text-cacao">{d.usuario}</strong> (no se puede cambiar)</p>}
         <Campo etiqueta="Nombre" error={intentado ? errNombre : ''}><Entrada value={d.nombre} onChange={set('nombre')} maxLength={40} /></Campo>
         <Campo etiqueta="Saludo en el inicio"><Selector value={d.saludo} onChange={set('saludo')}>{SALUDOS.map((s) => <option key={s}>{s}</option>)}</Selector></Campo>
-        <Campo etiqueta="Rol" className="col-span-2" ayuda={esYo ? 'No puedes cambiar tu propio rol.' : 'Un administrador puede crear usuarios y restablecer contraseñas.'}>
-          <Selector value={d.rol} onChange={set('rol')} disabled={esYo}>{Object.entries(ROLES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Selector>
+        <Campo etiqueta="Rol" className="col-span-2" ayuda={esYo ? 'No puedes cambiar tu propio rol.' : ROLES[d.rol]?.descripcion}>
+          <Selector value={d.rol} onChange={set('rol')} disabled={esYo}>{Object.entries(ROLES).map(([k, r]) => <option key={k} value={k}>{r.nombre}</option>)}</Selector>
         </Campo>
         {nuevo && <>
           <div className="col-span-2"><CampoClave etiqueta="Contraseña" valor={d.clave} onCambio={(v) => setD((x) => ({ ...x, clave: v }))} ayuda="Mínimo 8 caracteres." error={intentado && d.clave.length < 8 ? 'Mínimo 8 caracteres.' : ''} /></div>

@@ -14,8 +14,11 @@ Sin configuración, los datos se guardan en el navegador (con datos de ejemplo m
 
 ## Usuarios e inicio de sesión (con Supabase)
 - Cada persona entra con **usuario + contraseña**. Supabase Auth guarda las contraseñas cifradas; internamente cada usuario usa el correo `usuario@usuarios.merla-studio.app` (no es un buzón real).
-- Perfiles y roles en la tabla `merla_usuarios` (`admin` o `miembro`, `activo`). Solo los usuarios activos ven o tocan datos (seguridad por filas).
-- Los administradores crean usuarios, restablecen contraseñas y desactivan cuentas en **Ajustes → Usuarios y acceso**. Lo ejecuta la función del servidor `supabase/functions/merla-usuarios`, porque necesita la clave de servicio, que nunca va en la app.
+- Perfiles y roles en la tabla `merla_usuarios` (`activo` + `rol`). Solo los usuarios activos ven datos (seguridad por filas):
+  - **Administrador** (`admin`): todo, y además el módulo **Usuarios**: crear usuarios, asignar roles, restablecer contraseñas, dar de baja y reactivar cuentas.
+  - **Miembro** (`miembro`): registra y edita todo.
+  - **Visor** (`visor`): solo ve Inicio (stock y próximos pedidos), Inventario, Recetas, Producción, Colecciones y Pedidos. No ve Facturas, Finanzas ni Ajustes, ni compras, costos, precios, ventas o ganancias. La base de datos lo aplica también: `merla_guardar` lo rechaza y `merla_cargar` le entrega los datos sin la información financiera (`merla_vista_visor`); tampoco puede leer las tablas directamente.
+- La gestión de usuarios la ejecuta la función del servidor `supabase/functions/merla-usuarios`, porque necesita la clave de servicio, que nunca va en la app. Las demás personas ven **Mi cuenta** para cambiar su contraseña.
 - Los dos primeros administradores se crean una sola vez: guía, paso 3.
 - **Las contraseñas nunca se guardan en el repositorio.**
 - Prueba del acceso sin un Supabase real: `tests/supabase_simulado.py` + `tests/e2e_acceso.py` (instrucciones dentro del archivo; usa contraseñas ficticias).
@@ -37,7 +40,7 @@ src/
 │   └── adapters/           local.js (este dispositivo) · supabase.js (sincronizado, usuarios con contraseña)
 └── modules/                Dashboard · Inventario · Recetas (+Lab) · Producción · Colecciones (+Arma tu caja)
                             · Pedidos (+Clientes, Calendario) · Facturas (+Reportes, Exportar) · Finanzas
-                            · Ajustes (+Usuarios)
+                            · Ajustes · Usuarios (roles; permisos en lib/permisos.js)
 public/  icons/ (emblema)  img/ (fotos)  ocr/ (lector de facturas)
 supabase/
 ├── esquema.sql             usuarios y regla de acceso (seguridad por filas)

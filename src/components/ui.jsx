@@ -1,6 +1,7 @@
 /* Componentes de interfaz con la identidad de Maison Merla */
 import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useStore } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { X, MoreVertical, Pencil, Copy, Trash2, Check, AlertTriangle, Info } from 'lucide-react';
 import emblemaSvg from '../assets/emblema.svg?raw';
 
@@ -194,7 +195,9 @@ export function UIProvider({ children }) {
 export const useUI = () => useContext(UICtx);
 
 /* ---------- Menú de acciones por registro ---------- */
+/** Con el rol «visor» solo quedan las acciones marcadas { lectura: true }; sin ninguna, no se muestra. */
 export function MenuFila({ onEditar, onDuplicar, onEliminar, etiqueta = 'registro', extra = [] }) {
+  const { puedeEditar } = usePermisos();
   const [abierto, setAbierto] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -204,12 +207,13 @@ export function MenuFila({ onEditar, onDuplicar, onEliminar, etiqueta = 'registr
     document.addEventListener('pointerdown', f); document.addEventListener('keydown', k);
     return () => { document.removeEventListener('pointerdown', f); document.removeEventListener('keydown', k); };
   }, [abierto]);
-  const items = [
+  const items = (puedeEditar ? [
     ...extra,
     onEditar && { texto: 'Editar', icono: Pencil, fn: onEditar },
     onDuplicar && { texto: 'Duplicar', icono: Copy, fn: onDuplicar },
     onEliminar && { texto: 'Eliminar', icono: Trash2, fn: onEliminar, peligro: true },
-  ].filter(Boolean);
+  ] : extra.filter((it) => it && it.lectura)).filter(Boolean);
+  if (!items.length) return null;
   return (
     <div className="relative" ref={ref} onClick={(e) => e.stopPropagation()}>
       <BotonIcono icono={MoreVertical} etiqueta={`Acciones de ${etiqueta}`} aria-haspopup="menu" aria-expanded={abierto} onClick={() => setAbierto((a) => !a)} />

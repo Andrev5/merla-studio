@@ -4,7 +4,6 @@ import { useStore, nuevoId } from '../data/store.jsx';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, TituloTarjeta, Boton, BotonIcono, Campo, Entrada, Selector, Texto, NumeroEntrada, Interruptor, Insignia, Emblema, leerImagenReducida, useUI } from '../components/ui.jsx';
 import { NombreNegocio, ExportarRespaldo } from './Facturas.jsx';
-import { GestionUsuarios } from './Usuarios.jsx';
 import { leerConfigIA, guardarConfigIA, iaActiva, PROVEEDORES } from '../lib/ia.js';
 import { mon } from '../lib/calc.js';
 import { sellosDe } from '../data/seed.js';
@@ -92,7 +91,13 @@ export default function Ajustes() {
         </div>
 
         {/* ---------- Usuarios y acceso ---------- */}
-        {adaptador.tipo === 'supabase' ? <GestionUsuarios /> : (
+        {adaptador.tipo === 'supabase' ? (
+          <Tarjeta className="p-4 sm:p-5" id="ajustes-acceso">
+            <TituloTarjeta><span className="inline-flex items-center gap-2"><ShieldCheck size={16} />Usuarios y acceso</span></TituloTarjeta>
+            <p className="text-sm text-topo">Crear usuarios, asignar roles (Administrador, Miembro o Visor), restablecer contraseñas y dar de baja cuentas está en su propio módulo.</p>
+            <Boton variante="secundario" className="mt-3" icono={ShieldCheck} onClick={() => nav.ir('usuarios')}>Abrir Usuarios</Boton>
+          </Tarjeta>
+        ) : (
           <Tarjeta className="p-4 sm:p-5" id="ajustes-acceso">
             <TituloTarjeta><span className="inline-flex items-center gap-2"><ShieldCheck size={16} />Personas (modo local)</span></TituloTarjeta>
             <div className="flex flex-col gap-2">

@@ -24,7 +24,10 @@ async def alerta(pg):
 async def tarea(pg, x):
     await pg.goto(URL + '#inicio'); await pg.wait_for_timeout(800)
     return x in await pg.locator('input[aria-label="Texto de la tarea"]').evaluate_all('els => els.map(e => e.value)')
-async def dialogo(pg): return pg.locator('[role=dialog]').last
+async def dialogo(pg):
+    # El modal enfoca su primer campo a los 30 ms de abrirse: esperar evita que ese foco
+    # caiga en medio de un fill y mande el texto a otro campo
+    await pg.wait_for_timeout(150); return pg.locator('[role=dialog]').last
 
 async def main():
     async with async_playwright() as p:
@@ -50,8 +53,15 @@ async def main():
         ok('sesión se mantiene al recargar', await pg.is_visible('h1:has-text("Bienvenida, Linda")'))
         ok('dato guardado en la base de datos y recuperado', await tarea(pg, 'Pedir moldes'))
 
-        # panel de usuarios
-        await pg.goto(URL + '#ajustes'); await pg.wait_for_timeout(1200)
+        # datos de ejemplo en la base (para comprobar después lo que ve el visor)
+        await pg.goto(URL + '#ajustes'); await pg.wait_for_timeout(800)
+        await pg.click('button:has-text("Cargar ejemplos")'); await pg.wait_for_timeout(3000)
+        ok('ajustes enlaza al módulo Usuarios', await pg.is_visible('#ajustes-acceso >> button:has-text("Abrir Usuarios")'))
+
+        # panel de usuarios (módulo propio, solo administradores)
+        ok('administrador ve el módulo Usuarios en el menú', await pg.is_visible('aside nav >> text=Usuarios'))
+        await pg.goto(URL + '#usuarios'); await pg.wait_for_timeout(1200)
+        ok('panel «Usuarios y acceso» con la explicación de roles', await pg.is_visible('h1:has-text("Usuarios y acceso")') and await pg.is_visible('text=Qué puede hacer cada rol'))
         tarjeta = pg.locator('#ajustes-acceso')
         txt = await tarjeta.inner_text()
         ok('panel lista LCoronado y AGiron', 'LCoronado' in txt and 'AGiron' in txt, txt.replace('\n', ' | ')[:160])
@@ -83,10 +93,20 @@ async def main():
         await pg.click('[role=dialog] >> button:has-text("Cambiar contraseña")'); await pg.wait_for_timeout(1000)
         ok('contraseña de MPerez restablecida', not await pg.is_visible('[role=dialog]'))
 
+        # crear un usuario con rol Visor
+        await tarjeta.locator('button:has-text("Nuevo usuario")').click(); d = await dialogo(pg)
+        await d.locator('input').nth(0).fill('ChefPrueba'); await d.locator('input').nth(1).fill('Chef')
+        await d.locator('select').nth(1).select_option('visor')
+        ok('el formulario explica el rol Visor', 'Solo ve' in await d.inner_text())
+        await d.locator('input[type=password]').nth(0).fill('Visor-Prueba-1'); await d.locator('input[type=password]').nth(1).fill('Visor-Prueba-1')
+        await pg.click('[role=dialog] >> button:has-text("Crear usuario")'); await pg.wait_for_timeout(1200)
+        fila = tarjeta.locator('li:has-text("ChefPrueba")')
+        ok('usuario ChefPrueba creado con rol Visor', await fila.count() == 1 and 'Visor' in await fila.inner_text())
+
         # en su propia fila solo puede editar
         await pg.click('button[aria-label="Acciones de LCoronado"]')
         items = await pg.locator('[role=menuitem]').all_inner_texts()
-        ok('en tu propia fila no aparece Desactivar ni Restablecer', items == ['Editar'], items)
+        ok('en tu propia fila no aparece Dar de baja ni Restablecer', items == ['Editar'], items)
         await pg.keyboard.press('Escape')
 
         # editar a sí misma: rol bloqueado
@@ -95,10 +115,14 @@ async def main():
         await d.locator('input').nth(0).fill('Linda C.'); await pg.click('[role=dialog] >> button:has-text("Guardar")'); await pg.wait_for_timeout(1200)
         ok('nombre propio cambiado y visible en el menú', await pg.is_visible('aside >> text=Linda C.'))
 
-        # desactivar a MPerez
-        await pg.click('button[aria-label="Acciones de MPerez"]'); await pg.click('[role=menuitem]:has-text("Desactivar")')
-        await pg.click('[role=dialog] button:has-text("Desactivar")'); await pg.wait_for_timeout(1200)
-        ok('MPerez desactivado', 'Desactivado' in await tarjeta.inner_text())
+        # dar de baja a MPerez
+        await pg.click('button[aria-label="Acciones de MPerez"]'); await pg.click('[role=menuitem]:has-text("Dar de baja")')
+        await pg.click('[role=dialog] button:has-text("Dar de baja")'); await pg.wait_for_timeout(1200)
+        ok('MPerez sale de la lista de activos', 'MPerez' not in await tarjeta.inner_text())
+        await tarjeta.locator('button[role=radio]:has-text("De baja")').click(); await pg.wait_for_timeout(200)
+        t = await tarjeta.inner_text()
+        ok('MPerez aparece en «De baja»', 'MPerez' in t and 'De baja' in t and 'LCoronado' not in t)
+        await tarjeta.locator('button[role=radio]:has-text("Activos")').click()
 
         # cambiar mi contraseña
         await tarjeta.locator('button:has-text("Cambiar mi contraseña")').click(); d = await dialogo(pg)
@@ -122,6 +146,43 @@ async def main():
         await entrar(pg, 'AGiron', CLAVE_AG)
         await pg.goto(URL + '#inicio'); await pg.wait_for_timeout(600)
         ok('AGiron entra y ve el dato compartido', await pg.is_visible('h1:has-text("Bienvenido, André")') and await tarea(pg, 'Pedir moldes'))
+        await salir(pg)
+
+        # ---------- rol Visor: solo ve, sin información financiera ----------
+        guardados = []
+        pg.on('request', lambda r: guardados.append(r.url) if 'merla_guardar' in r.url else None)
+        await entrar(pg, 'ChefPrueba', 'Visor-Prueba-1')
+        await pg.goto(URL + '#inicio'); await pg.wait_for_timeout(900)
+        main = pg.locator('main')
+        menu = await pg.locator('aside nav').inner_text()
+        ok('visor entra', await pg.is_visible('h1:has-text("Hola, Chef")'))
+        ok('visor: sin Facturas, Finanzas ni Ajustes en el menú', not any(x in menu for x in ('Facturas', 'Finanzas', 'Ajustes')) and 'Mi cuenta' in menu, menu.replace('\n', ' | '))
+        ok('visor: aviso «Solo lectura»', await pg.is_visible('aside >> text=Solo lectura'))
+        t = await main.inner_text()
+        ok('visor: inicio sin Inversión, Ventas, Ganancia ni historial de ventas', not any(x in t.upper() for x in ('INVERSIÓN', 'VENTAS', 'GANANCIA', 'HISTORIAL DE VENTAS')) and 'STOCK BAJO' in t.upper(), t[:120].replace('\n', ' | '))
+        ok('visor: inicio sin montos', '$' not in t)
+        ok('visor: no puede añadir ni editar tareas', await pg.locator('input[aria-label="Nueva tarea"]').count() == 0 and await pg.locator('input[aria-label="Texto de la tarea"]').count() == 0 and 'Pedir moldes' in t)
+        for r, x in [('inventario', 'Stock bajo'), ('recetas', 'Carré Pistache'), ('produccion', 'Historial de producción'), ('colecciones', 'Cuadritos cremosos'), ('pedidos', 'Pendiente')]:
+            await pg.goto(URL + f'#{r}'); await pg.wait_for_timeout(700); t = await main.inner_text()
+            ok(f'visor: {r} visible, sin montos ni botones para registrar', x in t and '$' not in t and await pg.locator('main button:has-text("Nuevo"), main button:has-text("Nueva"), main button:has-text("Registrar"), main button:has-text("Iniciar producción"), main button[aria-label^="Acciones de"]').count() == 0, t[:100].replace('\n', ' | '))
+        await pg.goto(URL + '#inventario'); await pg.wait_for_timeout(600)
+        ok('visor: inventario sin costos ni compras', not await pg.is_visible('text=Costo por unidad') and not await pg.is_visible('text=Compras y facturas'))
+        await pg.goto(URL + '#colecciones'); await pg.wait_for_timeout(600)
+        ok('visor: colecciones sin «Arma tu caja»', not await pg.is_visible('h2:has-text("Arma tu caja")'))
+        await pg.goto(URL + '#recetas'); await pg.wait_for_timeout(600)
+        await pg.click('main h3:has-text("Carré Pistache")'); await pg.wait_for_timeout(500); t = await main.inner_text()
+        ok('visor: ficha de receta de solo lectura (ingredientes, pasos, lote)', 'PASOS DE PRODUCCIÓN' in t.upper() and 'CALCULAR UN LOTE' in t.upper() and 'CALCULADORA DE PRECIO' not in t.upper() and '$' not in t and await pg.locator('main input[type=color], main textarea').count() == 0)
+        await pg.goto(URL + '#pedidos'); await pg.wait_for_timeout(600)
+        await pg.locator('main button:has-text("#")').first.click(); await pg.wait_for_timeout(400); d = await dialogo(pg); t = await d.inner_text()
+        ok('visor: pedido en solo lectura, sin precios', 'PRODUCTOS' in t.upper() and '$' not in t and await d.locator('button:has-text("Guardar")').count() == 0)
+        await pg.keyboard.press('Escape')
+        await pg.click('button[role=radio]:has-text("Historial")'); await pg.wait_for_timeout(300)
+        ok('visor: historial de pedidos sin totales', '$' not in await main.inner_text())
+        await pg.goto(URL + '#finanzas'); await pg.wait_for_timeout(600)
+        ok('visor: Finanzas por dirección directa no se abre', await pg.is_visible('h1:has-text("Hola, Chef")') and not await pg.is_visible('text=Merla Intelligence'))
+        await pg.goto(URL + '#usuarios'); await pg.wait_for_timeout(900); t = await main.inner_text()
+        ok('visor: «Mi cuenta» solo con su usuario', 'Mi cuenta' in t and 'ChefPrueba' in t and 'LCoronado' not in t and await pg.locator('main button:has-text("Nuevo usuario")').count() == 0)
+        ok('visor: la app nunca intentó guardar', not guardados, guardados[:3])
         await salir(pg)
         await entrar(pg, 'MPerez', 'Nueva2026x')
         ok('usuario desactivado no puede entrar', any('desactivada' in t for t in await alerta(pg)), await alerta(pg))

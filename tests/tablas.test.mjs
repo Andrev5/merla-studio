@@ -133,6 +133,38 @@ ok('…y no se guardó nada de ese lote (transacción)', (await cargar()).tareas
 const cambios = (await db.query(`select origen from merla_cambios order by id desc limit 1`)).rows[0];
 ok('cada guardado deja aviso en merla_cambios con su origen', cambios?.origen === 'prueba');
 
+// 9) Rol «visor»: solo ve, y sin información financiera
+const VISOR = '33333333-3333-3333-3333-333333333333';
+await db.exec(`insert into auth.users values ('${VISOR}', 'chef@x');
+  insert into merla_usuarios (id, usuario, nombre, rol) values ('${VISOR}', 'ChefPrueba', 'Chef', 'visor');`);
+ok('rol visor admitido', true);
+try { await db.exec(`insert into merla_usuarios (id, usuario, nombre, rol) values ('${INTRUSO}', 'Otro', 'Otro', 'jefe')`); ok('rol desconocido rechazado', false); }
+catch (e) { ok('rol desconocido rechazado', /check|viola/i.test(e.message)); }
+await como(VISOR);
+const v = await cargar();
+ok('visor: sin compras, facturas, equipos ni comparativas de insumos', ['compras', 'facturas', 'equipos', 'insumos'].every((k) => Array.isArray(v[k]) && v[k].length === 0));
+ok('visor: ve ingredientes, recetas, producción, colecciones y pedidos', ['ingredientes', 'recetas', 'lab', 'producciones', 'colecciones', 'cajas', 'pedidos', 'clientes', 'tareas'].every((k) => v[k].length > 0));
+ok('visor: sin costos, precios, descuentos ni pagos',
+  v.ingredientes.every((i) => !('costo' in i)) && v.recetas.every((r) => !('precio' in r) && !('tarifaHora' in r) && !('empaqueExtra' in r))
+  && v.producciones.every((p) => !('costo' in p) && !('costoIngredientes' in p)) && v.cajas.every((c) => !('precioExtra' in c))
+  && v.pedidos.every((p) => !('descuento' in p) && !('pagado' in p) && p.items.every((it) => !('precio' in it))));
+ok('visor: conserva cantidades, pasos y contenido de las cajas', v.ingredientes.every((i) => 'stock' in i) && v.recetas.every((r) => Array.isArray(r.pasos) && Array.isArray(r.ingredientes))
+  && v.recetas.some((r) => r.ingredientes.some((l) => l.cantidad > 0)) && v.pedidos.some((p) => p.items.some((it) => it.contenido?.length)));
+ok('visor: sin proyección ni simulador; ajustes sin tarifas ni impuestos', !('proyeccion' in v) && !('simulador' in v) && v.ajustes.negocio === 'Maison Merla'
+  && !['tarifaHora', 'margenObjetivo', 'impuesto', 'notasPago'].some((k) => k in v.ajustes));
+const antesVisor = (await cargar()).tareas.length;
+try { await guardar({ upserts: [{ coleccion: 'tareas', datos: { id: 't_visor', texto: 'no' } }] }); ok('visor no puede guardar', false); }
+catch (e) { ok('visor no puede guardar', /solo lectura/.test(e.message), e.message); }
+ok('…y no se guardó nada', (await cargar()).tareas.length === antesVisor);
+// Lectura directa de las tablas, como haría la API REST con la clave pública
+const directo = async (sql) => { await db.exec('set role authenticated'); try { return (await db.query(sql)).rows; } finally { await db.exec('reset role'); } };
+ok('visor: no lee las tablas completas directamente', (await directo('select id from ingredientes')).length === 0 && (await directo('select id from facturas')).length === 0 && (await directo('select id from compras')).length === 0);
+ok('visor: recibe los avisos de cambios (merla_cambios)', (await directo('select id from merla_cambios')).length > 0);
+await como(ADMIN);
+ok('admin: sí lee las tablas directamente', (await directo('select id from ingredientes')).length > 0 && (await directo('select id from facturas')).length > 0);
+const adminCompleto = await cargar();
+ok('admin: sigue recibiendo todo (costos y facturas)', adminCompleto.facturas.length > 0 && adminCompleto.ingredientes.every((i) => 'costo' in i));
+
 console.log(res.join('\n'));
 const fallos = res.filter((r) => !r.startsWith('OK')).length;
 console.log(`TOTAL: ${res.length - fallos}/${res.length} OK`);

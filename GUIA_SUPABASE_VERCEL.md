@@ -54,13 +54,22 @@ Crear usuarios, restablecer contraseñas y desactivar cuentas necesita permisos 
 3. Borra el código de ejemplo, pega el contenido de `supabase/functions/merla-usuarios/index.ts` y pulsa **Deploy function**.
 4. No hace falta configurar claves: Supabase le da sola `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY`.
 
-Desde ese momento, un administrador puede ir a **Ajustes → Usuarios y acceso** y:
-- **Nuevo usuario**: usuario, nombre, rol (Administrador o Miembro) y contraseña inicial.
+Si cambias el código de la función (por ejemplo, al añadir un rol), repite estos pasos sobre la función existente: ábrela en **Edge Functions → Code**, pega el archivo nuevo y pulsa **Deploy**.
+
+Desde ese momento, un administrador tiene el módulo **Usuarios** en el menú y puede:
+- **Nuevo usuario**: usuario, nombre, rol y contraseña inicial.
 - **Restablecer contraseña** de otra persona (por ejemplo, si la olvidó).
-- **Desactivar / Reactivar**: la persona ya no puede entrar, pero sus registros se conservan.
+- **Dar de baja / Reactivar**: la persona ya no puede entrar, pero sus registros se conservan. Las cuentas dadas de baja se ven en el filtro «De baja».
 - Cambiar nombre, saludo o rol. Siempre debe quedar al menos un administrador activo.
 
-Cualquier persona puede usar **Cambiar mi contraseña** en ese mismo panel.
+Roles:
+| Rol | Qué puede hacer |
+|---|---|
+| Administrador | Todo, y además gestionar usuarios |
+| Miembro | Registrar y editar todo |
+| Visor | Solo ver inventario (sin costos), recetas, producción, colecciones y pedidos. Sin Facturas, Finanzas, Ajustes, compras, precios ni costos; en Inicio no ve inversión, ventas ni ganancia |
+
+Las demás personas ven **Mi cuenta**, donde pueden cambiar su contraseña.
 
 ## 4A. Publicar en Vercel
 1. Sube la carpeta del proyecto a un repositorio **privado** de GitHub (en github.com → *New repository* → *uploading an existing file*, o con GitHub Desktop).
@@ -126,7 +135,9 @@ En ambos modos se abre una **pantalla de revisión**: cada fila se puede renombr
 |---|---|
 | «Usuario o contraseña incorrectos» | Revisa en Authentication → Users que exista `usuario@usuarios.merla-studio.app` (en minúsculas). Un administrador puede restablecer la contraseña desde Ajustes. |
 | «Tu cuenta no tiene acceso a MERLA Studio» | La cuenta existe en Authentication pero no tiene perfil. Ejecuta `supabase/primeros-usuarios.sql`, o crea los usuarios nuevos desde la app (Ajustes → Usuarios y acceso). |
-| «Esta cuenta está desactivada» | Un administrador debe reactivarla en Ajustes → Usuarios y acceso. |
+| «Esta cuenta está desactivada» | Un administrador debe reactivarla en Usuarios → filtro «De baja» → Reactivar. |
+| Un usuario creado como Visor aparece como Miembro | La función del servidor es la versión anterior: vuelve a publicarla (paso 3B). |
+| «new row … violates check constraint merla_usuarios_rol_check» | Falta actualizar la base de datos: ejecuta de nuevo `esquema.sql` y después `tablas.sql`. |
 | «No se pudo contactar con la función merla-usuarios» | La función no está publicada o tiene otro nombre: repite el paso 3B. |
 | La app no carga tras una semana sin uso | El proyecto Free se pausó: Supabase → *Restore project*. |
 | Cambios que no aparecen en el otro teléfono | Recarga la app. Comprueba que el paso 2 terminó sin errores (incluye el tiempo real). |

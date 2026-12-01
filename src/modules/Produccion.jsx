@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChefHat, AlertTriangle, CheckCircle2, Play, Flag, Undo2, ShoppingCart, Package } from 'lucide-react';
 import { useStore } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, TituloTarjeta, Boton, Insignia, Campo, Entrada, Selector, Texto, Contador, NumeroEntrada, Modal, MenuFila, Vacio, Foto, useUI, cx } from '../components/ui.jsx';
 import { verificarStock, aplicarProduccion, costearLote, fmtCant, fmtUSD, fmtFecha, fmtNum, hoyISO, r2 } from '../lib/calc.js';
@@ -8,12 +9,13 @@ import { Escalador, ResumenLote, Verificacion } from '../components/lote.jsx';
 
 export default function Produccion() {
   const { state } = useStore();
+  const { puedeEditar } = usePermisos();
   const enCurso = state.producciones.filter((p) => p.estado === 'En curso');
   return (
     <>
-      <Encabezado titulo="Producción" subtitulo="Verifica el stock antes de empezar, sigue los pasos y descuenta el inventario al finalizar." />
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
-        <NuevoLote />
+      <Encabezado titulo="Producción" subtitulo={puedeEditar ? 'Verifica el stock antes de empezar, sigue los pasos y descuenta el inventario al finalizar.' : 'Lotes en curso con sus pasos e ingredientes, e historial de producción.'} />
+      <div className={cx('grid grid-cols-1 gap-5 items-start', puedeEditar && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]')}>
+        {puedeEditar && <NuevoLote />}
         <div className="flex flex-col gap-4 min-w-0">
           <h2 className="font-serif text-2xl font-semibold text-burdeos">Lotes en curso</h2>
           {enCurso.length ? enCurso.map((p) => <LoteEnCurso key={p.id} lote={p} />) : <Vacio icono={ChefHat} titulo="Ningún lote en curso" texto="Elige una receta y un tamaño de lote para empezar." />}
@@ -72,10 +74,11 @@ function NuevoLote() {
 function LoteEnCurso({ lote }) {
   const { state, update, remove, transaccion } = useStore();
   const { avisar, confirmar } = useUI();
+  const { puedeEditar, veFinanzas } = usePermisos();
   const receta = state.recetas.find((r) => r.id === lote.recetaId);
   const v = useMemo(() => (receta ? verificarStock(receta, lote.unidades, state.ingredientes) : null), [receta, lote.unidades, state.ingredientes]);
   const [cierre, setCierre] = useState(null);
-  if (!receta) return <Tarjeta className="p-4"><p className="text-sm">La receta de {lote.nombre} ya no existe.</p><Boton tam="sm" variante="peligro" onClick={() => remove('producciones', lote.id)}>Descartar lote</Boton></Tarjeta>;
+  if (!receta) return <Tarjeta className="p-4"><p className="text-sm">La receta de {lote.nombre} ya no existe.</p>{puedeEditar && <Boton tam="sm" variante="peligro" onClick={() => remove('producciones', lote.id)}>Descartar lote</Boton>}</Tarjeta>;
   const pasos = receta.pasos || [];
   const hechos = new Set(lote.pasosHechos || []);
   const toggle = (id) => update('producciones', lote.id, { pasosHechos: hechos.has(id) ? [...hechos].filter((x) => x !== id) : [...hechos, id] });
@@ -106,13 +109,13 @@ function LoteEnCurso({ lote }) {
     <Tarjeta className="p-4 sm:p-5">
       <div className="flex items-start gap-3">
         <span className="w-11 h-11 rounded-xl bg-crema border border-lino/60 grid place-items-center text-burdeos shrink-0"><Package size={20} strokeWidth={1.6} /></span>
-        <div className="flex-1 min-w-0"><h3 className="font-serif text-2xl font-semibold text-burdeos leading-tight">{lote.nombre}</h3><p className="text-xs text-topo">Lote {lote.lote} · {fmtNum(lote.unidades, 2)} unidades (receta ×{fmtNum(lote.unidades / Math.max(1, receta.rendimiento), 3)}) · {fmtUSD(costearLote(receta, lote.unidades, state.ingredientes, state.ajustes).costoTotal)} · {fmtFecha(lote.fecha)} · {receta.version}</p></div>
+        <div className="flex-1 min-w-0"><h3 className="font-serif text-2xl font-semibold text-burdeos leading-tight">{lote.nombre}</h3><p className="text-xs text-topo">Lote {lote.lote} · {fmtNum(lote.unidades, 2)} unidades (receta ×{fmtNum(lote.unidades / Math.max(1, receta.rendimiento), 3)}){veFinanzas && ` · ${fmtUSD(costearLote(receta, lote.unidades, state.ingredientes, state.ajustes).costoTotal)}`} · {fmtFecha(lote.fecha)} · {receta.version}</p></div>
         <MenuFila etiqueta={`lote ${lote.lote}`} onEliminar={async () => { if (await confirmar({ titulo: 'Cancelar lote', texto: 'El lote aún no descontó inventario. Se eliminará.', boton: 'Cancelar lote', peligro: true })) remove('producciones', lote.id); }} />
       </div>
-      <details className="mt-3 rounded-xl border border-lino/60 bg-crema/40 px-3">
+      {puedeEditar && <details className="mt-3 rounded-xl border border-lino/60 bg-crema/40 px-3">
         <summary className="text-xs font-semibold cursor-pointer min-h-[42px] flex items-center">Cambiar tamaño del lote</summary>
         <div className="pb-3 grid gap-3"><Escalador receta={receta} unidades={lote.unidades} onCambio={(u) => update('producciones', lote.id, { unidades: u, multiplicador: Math.round((u / Math.max(1, receta.rendimiento)) * 1000) / 1000 })} /><ResumenLote receta={receta} unidades={lote.unidades} ingredientes={state.ingredientes} ajustes={state.ajustes} /></div>
-      </details>
+      </details>}
       <details className="mt-2" open>
         <summary className="text-xs font-semibold tracking-[0.14em] uppercase text-topo cursor-pointer min-h-[40px] flex items-center">Ingredientes para este lote</summary>
         {v && <Verificacion v={v} receta={receta} unidades={lote.unidades} ingredientes={state.ingredientes} />}
@@ -120,7 +123,7 @@ function LoteEnCurso({ lote }) {
       <p className="text-xs font-semibold tracking-[0.14em] uppercase text-topo mt-4 mb-2">Lista de producción · {hechos.size}/{pasos.length}</p>
       <ul className="flex flex-col divide-y divide-lino/60 border-y border-lino/60">
         {pasos.map((p) => (
-          <li key={p.id}><label className="flex items-center gap-3 min-h-[46px] cursor-pointer"><input type="checkbox" className="w-5 h-5 accent-burdeos" checked={hechos.has(p.id)} onChange={() => toggle(p.id)} /><span className={cx('text-sm', hechos.has(p.id) && 'line-through text-topo')}>{p.texto}</span>{hechos.has(p.id) && <CheckCircle2 size={16} className="ml-auto text-salvia" />}</label></li>
+          <li key={p.id}><label className={cx('flex items-center gap-3 min-h-[46px]', puedeEditar && 'cursor-pointer')}><input type="checkbox" className="w-5 h-5 accent-burdeos" checked={hechos.has(p.id)} onChange={() => toggle(p.id)} disabled={!puedeEditar} /><span className={cx('text-sm', hechos.has(p.id) && 'line-through text-topo')}>{p.texto}</span>{hechos.has(p.id) && <CheckCircle2 size={16} className="ml-auto text-salvia" />}</label></li>
         ))}
         {!pasos.length && <li className="py-3 text-sm text-topo">Esta receta no tiene pasos. Añádelos en su ficha.</li>}
       </ul>
@@ -129,7 +132,7 @@ function LoteEnCurso({ lote }) {
           <ul className="text-sm mt-1">{restantes.map((f) => <li key={f.ingredienteId} className="flex justify-between py-1 border-b border-lino/40"><span>{f.nombre}</span><span className="tabular-nums">{fmtCant(r2(f.disponible - f.necesario), f.unidad)}</span></li>)}</ul>
         </details>
       )}
-      <div className="flex justify-end mt-4"><Boton icono={Flag} onClick={finalizar} disabled={!v?.ok}>Finalizar producción</Boton></div>
+      {puedeEditar && <div className="flex justify-end mt-4"><Boton icono={Flag} onClick={finalizar} disabled={!v?.ok}>Finalizar producción</Boton></div>}
       {cierre && (
         <Modal abierto titulo={`Finalizar lote ${lote.lote}`} onCerrar={() => setCierre(null)} pie={<><Boton variante="secundario" onClick={() => setCierre(null)}>Cancelar</Boton><Boton icono={Flag} onClick={confirmarCierre}>Finalizar y descontar</Boton></>}>
           <div className="grid gap-3">
@@ -153,6 +156,7 @@ function LoteEnCurso({ lote }) {
 function Historial() {
   const { state, update, remove, transaccion } = useStore();
   const { avisar, confirmar } = useUI();
+  const { veFinanzas } = usePermisos();
   const [edit, setEdit] = useState(null);
   const lista = state.producciones.filter((p) => p.estado === 'Finalizada').sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
   const devolver = async (p) => {
@@ -168,10 +172,10 @@ function Historial() {
       <h2 className="font-serif text-2xl font-semibold text-burdeos mb-3">Historial de producción</h2>
       {!lista.length ? <p className="text-sm text-topo">Aún no hay lotes finalizados.</p> : (
         <Tarjeta className="p-3"><div className="scroll-x"><table className="tabla">
-          <thead><tr><th>Lote</th><th>Postre</th><th>Fecha</th><th className="n">Receta ×</th><th className="n">Planificadas</th><th className="n">Obtenidas</th><th className="n">Costo</th><th className="n">Costo/u real</th><th><span className="sr-only">Acciones</span></th></tr></thead>
+          <thead><tr><th>Lote</th><th>Postre</th><th>Fecha</th><th className="n">Receta ×</th><th className="n">Planificadas</th><th className="n">Obtenidas</th>{veFinanzas && <><th className="n">Costo</th><th className="n">Costo/u real</th><th><span className="sr-only">Acciones</span></th></>}</tr></thead>
           <tbody>{lista.map((p) => { const ob = p.obtenidas ?? p.unidades; return (
-            <tr key={p.id}><td className="font-semibold">{p.lote}</td><td>{p.nombre}{p.notas && <span className="block text-xs text-topo">{p.notas}</span>}</td><td>{fmtFecha(p.fecha)}</td><td className="n">{p.multiplicador ? `×${fmtNum(p.multiplicador, 3)}` : '—'}</td><td className="n">{fmtNum(p.unidades, 2)}</td><td className={cx('n font-semibold', ob < p.unidades && 'text-burdeos')}>{ob}</td><td className="n" title={p.costoIngredientes != null ? `Ingredientes ${fmtUSD(p.costoIngredientes)} · empaque ${fmtUSD(p.costoEmpaque)} · mano de obra ${fmtUSD(p.costoManoObra)}` : undefined}>{fmtUSD(p.costo)}</td><td className="n">{fmtUSD(ob ? p.costo / ob : null)}</td>
-              <td><MenuFila etiqueta={`lote ${p.lote}`} onEditar={() => setEdit({ ...p, obtenidas: p.obtenidas ?? p.unidades })} extra={[{ texto: 'Anular y devolver stock', icono: Undo2, fn: () => devolver(p) }]} /></td></tr>
+            <tr key={p.id}><td className="font-semibold">{p.lote}</td><td>{p.nombre}{p.notas && <span className="block text-xs text-topo">{p.notas}</span>}</td><td>{fmtFecha(p.fecha)}</td><td className="n">{p.multiplicador ? `×${fmtNum(p.multiplicador, 3)}` : '—'}</td><td className="n">{fmtNum(p.unidades, 2)}</td><td className={cx('n font-semibold', ob < p.unidades && 'text-burdeos')}>{ob}</td>{veFinanzas && <><td className="n" title={p.costoIngredientes != null ? `Ingredientes ${fmtUSD(p.costoIngredientes)} · empaque ${fmtUSD(p.costoEmpaque)} · mano de obra ${fmtUSD(p.costoManoObra)}` : undefined}>{fmtUSD(p.costo)}</td><td className="n">{fmtUSD(ob ? p.costo / ob : null)}</td>
+              <td><MenuFila etiqueta={`lote ${p.lote}`} onEditar={() => setEdit({ ...p, obtenidas: p.obtenidas ?? p.unidades })} extra={[{ texto: 'Anular y devolver stock', icono: Undo2, fn: () => devolver(p) }]} /></td></>}</tr>
           ); })}</tbody>
         </table></div></Tarjeta>
       )}

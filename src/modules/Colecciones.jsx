@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus, Gift, Settings2, ShoppingBag, Trash2, UserPlus } from 'lucide-react';
 import { sellosDe } from '../data/seed.js';
 import { useStore } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, TituloTarjeta, Boton, BotonIcono, Insignia, Campo, Entrada, Selector, Texto, NumeroEntrada, Contador, Segmentado, Modal, MenuFila, Vacio, Foto, SubirFoto, useUI, cx } from '../components/ui.jsx';
 import { CajaArriba, FotoArriba } from '../components/caja.jsx';
@@ -11,11 +12,12 @@ export const siguientePedido = (pedidos) => `#${pedidos.reduce((m, p) => Math.ma
 
 export default function Colecciones() {
   const { state } = useStore();
+  const { puedeEditar } = usePermisos();
   return (
     <>
-      <Encabezado sello={sellosDe(state.ajustes).colecciones} titulo="Colecciones" subtitulo="Tu catálogo de postres artesanales y el constructor «Arma tu caja»." />
+      <Encabezado sello={sellosDe(state.ajustes).colecciones} titulo="Colecciones" subtitulo={puedeEditar ? 'Tu catálogo de postres artesanales y el constructor «Arma tu caja».' : 'Tu catálogo de postres artesanales.'} />
       <Catalogo />
-      <ArmaTuCaja />
+      {puedeEditar && <ArmaTuCaja />}
     </>
   );
 }
@@ -24,10 +26,11 @@ function Catalogo() {
   const { state, add, update, remove, duplicate } = useStore();
   const { confirmar, avisar } = useUI();
   const nav = useNav();
+  const { puedeEditar, veFinanzas } = usePermisos();
   const [edit, setEdit] = useState(null);
   return (
     <section className="mb-8">
-      <div className="flex justify-end mb-3"><Boton variante="secundario" icono={Plus} onClick={() => setEdit({ nombre: '', descripcion: '', foto: '', estado: 'Disponible' })}>Nueva colección</Boton></div>
+      {puedeEditar && <div className="flex justify-end mb-3"><Boton variante="secundario" icono={Plus} onClick={() => setEdit({ nombre: '', descripcion: '', foto: '', estado: 'Disponible' })}>Nueva colección</Boton></div>}
       {!state.colecciones.length ? <Vacio icono={Gift} titulo="Sin colecciones" /> : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {state.colecciones.filter((c) => c.estado !== 'Oculta' || true).map((c) => {
@@ -42,7 +45,7 @@ function Catalogo() {
                 </div>
                 <div className="p-4 pt-7 flex-1 flex flex-col">
                   <p className="text-sm text-topo text-center">{c.descripcion}</p>
-                  <ul className="mt-3 flex flex-wrap justify-center gap-1.5">{sabores.length ? sabores.map((r) => <li key={r.id}><button onClick={() => nav.ir('recetas', { recetaId: r.id })} className="text-xs rounded-full bg-crema border border-lino/70 px-2.5 py-1 hover:border-burdeos">{r.nombre} · {fmtUSD(r.precio)}</button></li>) : <li className="text-xs text-topo">{c.estado === 'Próximamente' ? `En desarrollo en ${sellosDe(state.ajustes).recetas}` : 'Sin sabores activos'}</li>}</ul>
+                  <ul className="mt-3 flex flex-wrap justify-center gap-1.5">{sabores.length ? sabores.map((r) => <li key={r.id}><button onClick={() => nav.ir('recetas', { recetaId: r.id })} className="text-xs rounded-full bg-crema border border-lino/70 px-2.5 py-1 hover:border-burdeos">{r.nombre}{veFinanzas && ` · ${fmtUSD(r.precio)}`}</button></li>) : <li className="text-xs text-topo">{c.estado === 'Próximamente' ? `En desarrollo en ${sellosDe(state.ajustes).recetas}` : 'Sin sabores activos'}</li>}</ul>
                 </div>
               </Tarjeta>
             );

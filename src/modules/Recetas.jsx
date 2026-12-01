@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, ArrowLeft, Trash2, ChevronUp, ChevronDown, FlaskConical, BookOpen, Copy, Info, Play } from 'lucide-react';
 import { useStore, nuevoId } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { sellosDe } from '../data/seed.js';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, TituloTarjeta, Boton, BotonIcono, Insignia, Campo, Entrada, Selector, Texto, NumeroEntrada, Contador, Interruptor, Modal, MenuFila, Pestanas, Vacio, Foto, SubirFoto, Segmentado, useUI, cx } from '../components/ui.jsx';
@@ -13,12 +14,13 @@ export default function Recetas() {
   const nav = useNav();
   const [tab, setTab] = useState(nav.params.tab || 'recetas');
   const [sel, setSel] = useState(nav.params.recetaId || null);
+  const { puedeEditar, veFinanzas } = usePermisos();
   const receta = state.recetas.find((r) => r.id === sel);
-  if (receta) return <DetalleReceta receta={receta} onVolver={() => setSel(null)} onAbrir={setSel} />;
+  if (receta) return puedeEditar ? <DetalleReceta receta={receta} onVolver={() => setSel(null)} onAbrir={setSel} /> : <FichaReceta receta={receta} onVolver={() => setSel(null)} onAbrir={setSel} />;
   return (
     <>
-      <Encabezado sello={sellosDe(state.ajustes).recetas} titulo="Recetas y costos" subtitulo="Fichas editables, calculadora de precio y cuaderno de desarrollos." />
-      <Pestanas valor={tab} onCambio={setTab} opciones={[{ valor: 'recetas', texto: 'Recetas y costos', n: state.recetas.length }, { valor: 'lab', texto: `${sellosDe(state.ajustes).recetas} · desarrollos`, n: state.lab.length }]} />
+      <Encabezado sello={sellosDe(state.ajustes).recetas} titulo={veFinanzas ? 'Recetas y costos' : 'Recetas'} subtitulo={veFinanzas ? 'Fichas editables, calculadora de precio y cuaderno de desarrollos.' : 'Fichas de receta y cuaderno de desarrollos.'} />
+      <Pestanas valor={tab} onCambio={setTab} opciones={[{ valor: 'recetas', texto: veFinanzas ? 'Recetas y costos' : 'Recetas', n: state.recetas.length }, { valor: 'lab', texto: `${sellosDe(state.ajustes).recetas} · desarrollos`, n: state.lab.length }]} />
       {tab === 'recetas' ? <ListaRecetas onAbrir={setSel} /> : <Lab onAbrirReceta={setSel} />}
     </>
   );
@@ -31,6 +33,7 @@ function plantillaReceta(ajustes) {
 function ListaRecetas({ onAbrir }) {
   const { state, add, remove, duplicate } = useStore();
   const { confirmar, avisar } = useUI();
+  const { puedeEditar, veFinanzas } = usePermisos();
   const [col, setCol] = useState('Todas');
   const colecciones = ['Todas', ...new Set(state.recetas.map((r) => r.coleccion).filter(Boolean))];
   const lista = state.recetas.filter((r) => col === 'Todas' || r.coleccion === col);
@@ -38,7 +41,7 @@ function ListaRecetas({ onAbrir }) {
     <>
       <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
         <Segmentado etiqueta="Colección" opciones={colecciones} valor={col} onCambio={setCol} className="overflow-x-auto max-w-full" />
-        <Boton icono={Plus} onClick={() => { const r = add('recetas', plantillaReceta(state.ajustes)); onAbrir(r.id); }}>Nueva receta</Boton>
+        {puedeEditar && <Boton icono={Plus} onClick={() => { const r = add('recetas', plantillaReceta(state.ajustes)); onAbrir(r.id); }}>Nueva receta</Boton>}
       </div>
       {!lista.length ? <Vacio icono={BookOpen} titulo="Sin recetas" texto="Crea tu primera ficha de receta." /> : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -50,11 +53,11 @@ function ListaRecetas({ onAbrir }) {
                   <button onClick={() => onAbrir(r.id)} className="flex-1 min-w-0 text-left"><h3 className="font-serif text-2xl font-semibold text-burdeos leading-tight">{r.nombre}</h3><p className="text-xs text-topo">{r.coleccion || 'Sin colección'} · {r.version} · {r.rendimiento} u</p></button>
                   <MenuFila etiqueta={r.nombre} onEditar={() => onAbrir(r.id)} onDuplicar={() => { duplicate('recetas', r.id); avisar('Receta duplicada.'); }} onEliminar={async () => { if (await confirmar({ titulo: `Eliminar «${r.nombre}»`, texto: 'Se eliminará la ficha. Los pedidos antiguos conservan su texto.', boton: 'Eliminar', peligro: true })) remove('recetas', r.id); }} />
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-center mt-auto">
+                {!veFinanzas ? <p className="text-xs text-topo mt-auto">{r.ingredientes?.length || 0} ingredientes · {r.pasos?.length || 0} pasos{r.activo ? ' · en catálogo' : ''}</p> : <div className="grid grid-cols-3 gap-2 text-center mt-auto">
                   <div className="rounded-xl bg-crema py-2"><p className="text-[0.62rem] uppercase tracking-wider text-topo">Costo/u</p><p className="font-semibold tabular-nums text-sm">{fmtUSD(c.costoUnidad)}</p></div>
                   <div className="rounded-xl bg-crema py-2"><p className="text-[0.62rem] uppercase tracking-wider text-topo">Precio</p><p className="font-semibold tabular-nums text-sm">{r.precio ? fmtUSD(r.precio) : '—'}</p></div>
                   <div className={cx('rounded-xl py-2', c.margen == null ? 'bg-crema' : c.margen < 0.3 ? 'bg-burdeos-50' : 'bg-salvia-claro')}><p className="text-[0.62rem] uppercase tracking-wider text-topo">Margen</p><p className="font-semibold tabular-nums text-sm">{fmtPct(c.margen, 0)}</p></div>
-                </div>
+                </div>}
               </div>
             </Tarjeta>
           ); })}
@@ -205,6 +208,68 @@ function DetalleReceta({ receta: r, onVolver, onAbrir }) {
   );
 }
 
+/* =========================================================
+   Ficha de solo lectura (rol «visor»): ingredientes, empaque,
+   pasos y cálculo de un lote con su stock. Sin costos ni precios.
+   ========================================================= */
+function FichaReceta({ receta: r, onVolver, onAbrir }) {
+  const { state } = useStore();
+  const [unidades, setUnidades] = useState(Number(r.rendimiento) || 1);
+  useEffect(() => { setUnidades(Number(r.rendimiento) || 1); }, [r.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = useMemo(() => verificarStock(r, unidades, state.ingredientes), [r, unidades, state.ingredientes]);
+  const ing = (id) => state.ingredientes.find((g) => g.id === id);
+  const versiones = state.recetas.filter((x) => x.nombre === r.nombre);
+  return (
+    <>
+      <button onClick={onVolver} className="inline-flex items-center gap-1.5 text-sm text-topo hover:text-burdeos mb-3 min-h-[40px]"><ArrowLeft size={16} />Recetas</button>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start">
+        <div className="flex flex-col gap-5 min-w-0">
+          <Tarjeta className="p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row gap-4">
+              <Foto src={r.foto} alt={r.nombre} className="w-full sm:w-48 h-44 rounded-2xl shrink-0" />
+              <div className="min-w-0 flex flex-col gap-2">
+                <h1 className="font-serif text-3xl font-semibold text-burdeos leading-tight">{r.nombre}</h1>
+                <p className="text-sm text-topo">{r.coleccion || 'Sin colección'} · rinde {fmtNum(r.rendimiento, 2)} unidades{r.horas ? ` · ${fmtNum(r.horas, 2)} h de trabajo` : ''}</p>
+                <div className="flex flex-wrap items-center gap-2">{r.activo ? <Insignia tono="ok">En catálogo</Insignia> : <Insignia>Fuera del catálogo</Insignia>}</div>
+                {versiones.length > 1
+                  ? <Campo etiqueta="Versión" className="w-48"><Selector value={r.id} onChange={(e) => onAbrir(e.target.value)}>{versiones.map((x) => <option key={x.id} value={x.id}>{x.version}</option>)}</Selector></Campo>
+                  : <p className="text-sm">Versión: <strong>{r.version}</strong></p>}
+              </div>
+            </div>
+            {r.notas && <p className="text-sm mt-4 rounded-xl bg-crema/70 border border-lino/60 p-3 whitespace-pre-line">{r.notas}</p>}
+          </Tarjeta>
+          <Tarjeta className="p-4 sm:p-5">
+            <TituloTarjeta>Ingredientes del lote base</TituloTarjeta>
+            {r.ingredientes?.length ? (
+              <ul className="flex flex-col divide-y divide-lino/60">
+                {r.ingredientes.map((l) => <li key={l.id} className="flex justify-between gap-3 py-2 text-sm"><span>{ing(l.ingredienteId)?.nombre || <span className="text-topo">Ingrediente sin elegir</span>}</span><span className="tabular-nums font-semibold">{fmtNum(l.cantidad, 2)} {l.unidad}</span></li>)}
+              </ul>
+            ) : <p className="text-sm text-topo">Esta receta aún no tiene ingredientes.</p>}
+            {(r.empaques || []).length > 0 && <>
+              <p className="text-xs font-semibold tracking-[0.14em] uppercase text-topo mt-4 mb-1">Empaque</p>
+              <ul className="flex flex-col divide-y divide-lino/60">{r.empaques.map((e, i) => <li key={e.id || i} className="flex justify-between gap-3 py-2 text-sm"><span>{ing(e.ingredienteId)?.nombre || '—'}</span><span className="tabular-nums">{fmtNum(e.cantidad, 2)} u</span></li>)}</ul>
+            </>}
+          </Tarjeta>
+          <Tarjeta className="p-4 sm:p-5">
+            <TituloTarjeta>Pasos de producción</TituloTarjeta>
+            {(r.pasos || []).length ? (
+              <ol className="flex flex-col gap-2">{r.pasos.map((p, i) => <li key={p.id} className="flex items-start gap-2 text-sm"><span className="w-7 h-7 shrink-0 rounded-full bg-burdeos text-crema text-xs grid place-items-center font-semibold">{i + 1}</span><span className="pt-1">{p.texto}</span></li>)}</ol>
+            ) : <p className="text-sm text-topo">Sin pasos.</p>}
+          </Tarjeta>
+        </div>
+        <Tarjeta className="p-4 sm:p-5 lg:sticky lg:top-5">
+          <TituloTarjeta>Calcular un lote</TituloTarjeta>
+          <div className="grid gap-4">
+            <Escalador receta={r} unidades={unidades} onCambio={setUnidades} compacto />
+            <Verificacion v={v} receta={r} unidades={unidades} ingredientes={state.ingredientes} />
+            <p className="text-xs text-topo flex gap-1.5"><Info size={14} className="shrink-0" />Solo calcula: no cambia la receta ni el inventario.</p>
+          </div>
+        </Tarjeta>
+      </div>
+    </>
+  );
+}
+
 function Pasos({ receta: r, set }) {
   const pasos = r.pasos || [];
   const mover = (i, d) => { const p = [...pasos]; const j = i + d; if (j < 0 || j >= p.length) return; [p[i], p[j]] = [p[j], p[i]]; set({ pasos: p }); };
@@ -236,6 +301,7 @@ const tonoLab = { 'En desarrollo': 'oro', 'En ajuste': 'ambar', Aprobada: 'salvi
 function Lab({ onAbrirReceta }) {
   const { state, add, update, remove, duplicate } = useStore();
   const { confirmar, avisar } = useUI();
+  const { puedeEditar } = usePermisos();
   const [filtro, setFiltro] = useState('Todos');
   const [edit, setEdit] = useState(null);
   const lista = [...state.lab].filter((x) => filtro === 'Todos' || x.estado === filtro).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
@@ -243,7 +309,7 @@ function Lab({ onAbrirReceta }) {
     <>
       <div className="flex flex-wrap gap-2 items-center justify-between mb-4">
         <Segmentado etiqueta="Estado" opciones={['Todos', ...ESTADOS_LAB]} valor={filtro} onCambio={setFiltro} />
-        <Boton icono={Plus} onClick={() => setEdit({ recetaId: '', nombre: '', prueba: 1, fecha: hoyISO(), textura: '', sabor: '', presentacion: '', notas: '', estado: 'En desarrollo', foto: '' })}>Registrar prueba</Boton>
+        {puedeEditar && <Boton icono={Plus} onClick={() => setEdit({ recetaId: '', nombre: '', prueba: 1, fecha: hoyISO(), textura: '', sabor: '', presentacion: '', notas: '', estado: 'En desarrollo', foto: '' })}>Registrar prueba</Boton>}
       </div>
       {!lista.length ? <Vacio icono={FlaskConical} titulo="Cuaderno vacío" texto="Registra cada prueba con sus notas de textura, sabor y presentación." /> : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -252,9 +318,9 @@ function Lab({ onAbrirReceta }) {
               <Foto src={x.foto} alt={x.nombre} className="w-24 h-24 rounded-xl shrink-0" />
               <div className="flex-1 min-w-0">
                 <div className="flex items-start gap-1">
-                  <button className="flex-1 min-w-0 text-left" onClick={() => setEdit(x)}><h3 className="font-serif text-xl font-semibold text-burdeos leading-tight">{x.nombre}</h3><p className="text-xs text-topo">Prueba {String(x.prueba).padStart(2, '0')} · {fmtFecha(x.fecha)}</p></button>
+                  <button className="flex-1 min-w-0 text-left" onClick={() => (puedeEditar ? setEdit(x) : x.recetaId && state.recetas.some((r) => r.id === x.recetaId) && onAbrirReceta(x.recetaId))}><h3 className="font-serif text-xl font-semibold text-burdeos leading-tight">{x.nombre}</h3><p className="text-xs text-topo">Prueba {String(x.prueba).padStart(2, '0')} · {fmtFecha(x.fecha)}</p></button>
                   <MenuFila etiqueta={x.nombre} onEditar={() => setEdit(x)}
-                    extra={[{ texto: 'Siguiente prueba', icono: Copy, fn: () => { duplicate('lab', x.id, { nombre: x.nombre, prueba: Number(x.prueba) + 1, fecha: hoyISO(), estado: 'En desarrollo', notas: '' }); avisar('Siguiente prueba creada.'); } }, ...(x.recetaId && state.recetas.some((r) => r.id === x.recetaId) ? [{ texto: 'Abrir receta', icono: BookOpen, fn: () => onAbrirReceta(x.recetaId) }] : [])]}
+                    extra={[{ texto: 'Siguiente prueba', icono: Copy, fn: () => { duplicate('lab', x.id, { nombre: x.nombre, prueba: Number(x.prueba) + 1, fecha: hoyISO(), estado: 'En desarrollo', notas: '' }); avisar('Siguiente prueba creada.'); } }, ...(x.recetaId && state.recetas.some((r) => r.id === x.recetaId) ? [{ texto: 'Abrir receta', icono: BookOpen, fn: () => onAbrirReceta(x.recetaId), lectura: true }] : [])]}
                     onDuplicar={() => duplicate('lab', x.id, { nombre: x.nombre })}
                     onEliminar={async () => { if (await confirmar({ titulo: 'Eliminar prueba', texto: `Se eliminará la prueba ${x.prueba} de ${x.nombre}.`, boton: 'Eliminar', peligro: true })) remove('lab', x.id); }} />
                 </div>
@@ -262,10 +328,10 @@ function Lab({ onAbrirReceta }) {
                   <dt className="text-topo">Textura</dt><dd>{x.textura || '—'}</dd><dt className="text-topo">Sabor</dt><dd>{x.sabor || '—'}</dd><dt className="text-topo">Presentación</dt><dd>{x.presentacion || '—'}</dd>
                 </dl>
                 <div className="mt-2 flex items-center gap-2">
-                  <Selector aria-label={`Estado de ${x.nombre}`} value={x.estado} onChange={(e) => update('lab', x.id, { estado: e.target.value })} className="!min-h-[34px] !w-auto text-xs font-semibold">{ESTADOS_LAB.map((s) => <option key={s}>{s}</option>)}</Selector>
+                  {puedeEditar && <Selector aria-label={`Estado de ${x.nombre}`} value={x.estado} onChange={(e) => update('lab', x.id, { estado: e.target.value })} className="!min-h-[34px] !w-auto text-xs font-semibold">{ESTADOS_LAB.map((s) => <option key={s}>{s}</option>)}</Selector>}
                   <Insignia tono={tonoLab[x.estado]}>{x.estado}</Insignia>
                 </div>
-                {x.notas && <p className="text-xs text-topo mt-2 line-clamp-2">{x.notas}</p>}
+                {x.notas && <p className={cx('text-xs text-topo mt-2', puedeEditar && 'line-clamp-2')}>{x.notas}</p>}
               </div>
             </Tarjeta>
           ))}

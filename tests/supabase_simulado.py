@@ -33,6 +33,19 @@ def sesion(uid):
     return {'access_token': tok, 'token_type': 'bearer', 'expires_in': 3600, 'expires_at': exp, 'refresh_token': 'r-' + uid, 'user': user_obj(uid)}
 def perfil(uid): return next((p for p in PERFILES if p['id'] == uid), None)
 def autorizado(uid): p = perfil(uid); return bool(p and p['activo'])
+ROLES = ('admin', 'miembro', 'visor')
+def sin(lista, claves): return [{k: v for k, v in x.items() if k not in claves} for x in lista]
+def vista_visor(d):
+    """Igual que merla_vista_visor() en supabase/tablas.sql: sin información financiera."""
+    d = {k: v for k, v in d.items() if k not in ('proyeccion', 'simulador')}
+    d.update({'compras': [], 'facturas': [], 'equipos': [], 'insumos': []})
+    d['ingredientes'] = sin(d['ingredientes'], {'costo'})
+    d['recetas'] = sin(d['recetas'], {'precio', 'tarifaHora', 'empaqueExtra'})
+    d['producciones'] = sin(d['producciones'], {'costo', 'costoIngredientes', 'costoEmpaque', 'costoManoObra'})
+    d['cajas'] = sin(d['cajas'], {'precioExtra'})
+    d['pedidos'] = [{**{k: v for k, v in p.items() if k not in ('descuento', 'pagado')}, 'items': sin(p.get('items') or [], {'precio'})} for p in d['pedidos']]
+    if 'ajustes' in d: d['ajustes'] = {k: v for k, v in d['ajustes'].items() if k in ('negocio', 'subtitulo', 'lema', 'logo', 'moneda', 'diasAvisoVence', 'sellos')}
+    return d
 USUARIO = re.compile(r'^[A-Za-z0-9._-]{3,30}$')
 
 class H(BaseHTTPRequestHandler):
@@ -91,7 +104,9 @@ class H(BaseHTTPRequestHandler):
             uid = self.uid()
             if not (uid and autorizado(uid)): return self.out(403, {'code': '42501', 'message': 'Tu usuario no tiene acceso a MERLA Studio.'})
             if p.endswith('merla_cargar'):
-                return self.out(200, {**{c: list(REG.get(c, {}).values()) for c in COLECCIONES}, **DOCS})
+                d = {**{c: list(REG.get(c, {}).values()) for c in COLECCIONES}, **DOCS}
+                return self.out(200, vista_visor(d) if perfil(uid)['rol'] == 'visor' else d)
+            if perfil(uid)['rol'] not in ('admin', 'miembro'): return self.out(403, {'code': '42501', 'message': 'Tu usuario es de solo lectura: no puede guardar cambios.'})
             b = self.body() or {}; cambios = b.get('cambios') or {}
             for u in cambios.get('upserts', []):
                 if u['coleccion'] not in COLECCIONES: return self.out(400, {'message': f"Colección desconocida: {u['coleccion']}"})
@@ -115,7 +130,7 @@ class H(BaseHTTPRequestHandler):
                 email = f'{usuario.lower()}@{DOM}'
                 if email in AUTH: return self.out(400, {'error': f'El usuario «{usuario}» ya existe.'})
                 nid = nuevo_auth(email, b['clave'])
-                PERFILES.append({'id': nid, 'usuario': usuario, 'nombre': (b.get('nombre') or usuario).strip(), 'saludo': b.get('saludo') or 'Hola', 'rol': 'admin' if b.get('rol') == 'admin' else 'miembro', 'activo': True, 'creado': time.strftime('%Y-%m-%dT%H:%M:%S') + f'.{len(PERFILES)}Z'})
+                PERFILES.append({'id': nid, 'usuario': usuario, 'nombre': (b.get('nombre') or usuario).strip(), 'saludo': b.get('saludo') or 'Hola', 'rol': b.get('rol') if b.get('rol') in ROLES else 'miembro', 'activo': True, 'creado': time.strftime('%Y-%m-%dT%H:%M:%S') + f'.{len(PERFILES)}Z'})
                 return self.out(200, {'ok': True, 'id': nid})
             if acc == 'clave':
                 if not clave_ok(b.get('clave')): return self.out(400, {'error': 'La contraseña debe tener al menos 8 caracteres.'})
@@ -124,7 +139,8 @@ class H(BaseHTTPRequestHandler):
                 x = perfil(b.get('id'))
                 if not x: return self.out(400, {'error': 'Ese usuario no existe.'})
                 cambios = {k: b[k] for k in ('nombre', 'saludo', 'rol', 'activo') if k in b}
-                if x['rol'] == 'admin' and x['activo'] and (cambios.get('rol') == 'miembro' or cambios.get('activo') is False):
+                if 'rol' in cambios and cambios['rol'] not in ROLES: del cambios['rol']
+                if x['rol'] == 'admin' and x['activo'] and (cambios.get('rol', 'admin') != 'admin' or cambios.get('activo') is False):
                     if x['id'] == yo['id']: return self.out(400, {'error': 'No puedes quitarte a ti mismo el rol de administrador ni desactivar tu propia cuenta.'})
                     if sum(1 for y in PERFILES if y['rol'] == 'admin' and y['activo']) <= 1: return self.out(400, {'error': 'Debe quedar al menos un administrador activo.'})
                 x.update(cambios)

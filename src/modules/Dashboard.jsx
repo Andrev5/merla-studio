@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Wallet, Coins, TrendingUp, AlertTriangle, CalendarClock, Plus, Trash2, ArrowRight, ShoppingCart, ChefHat, Gift } from 'lucide-react';
+import { Wallet, Coins, TrendingUp, AlertTriangle, CalendarClock, Plus, Trash2, ArrowRight, ShoppingCart, ChefHat, Gift, Package, BookOpen, CheckCircle2, Circle } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useStore } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { useNav } from '../App.jsx';
 import { Tarjeta, TituloTarjeta, KPI, Boton, BotonIcono, Insignia, Segmentado, Entrada, Foto, cx } from '../components/ui.jsx';
 import { kpis, fmtUSD, fmtPct, fmtCant, fmtFecha, hoyISO, totalPedido, estadoStock } from '../lib/calc.js';
@@ -9,6 +10,8 @@ import { kpis, fmtUSD, fmtPct, fmtCant, fmtFecha, hoyISO, totalPedido, estadoSto
 export default function Dashboard() {
   const { state, add, update, remove } = useStore();
   const nav = useNav();
+  // Visor: sin inversión, ventas, ganancia, historial de ventas ni precios; sin registrar datos
+  const { puedeEditar, veFinanzas } = usePermisos();
   const [rango, setRango] = useState('30d');
   const k = useMemo(() => kpis(state, rango), [state, rango]);
   const hoy = hoyISO();
@@ -25,19 +28,21 @@ export default function Dashboard() {
           <h1 className="font-serif text-[2.2rem] sm:text-[2.7rem] leading-[1.05] font-semibold text-burdeos">{nav.usuario?.saludo || 'Hola'}, {nav.usuario?.nombre}</h1>
           <p className="text-sm text-topo first-letter:uppercase">{new Date().toLocaleDateString('es-PR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         </div>
-        <Segmentado etiqueta="Rango de fechas" opciones={[{ valor: '7d', texto: '7 días' }, { valor: '30d', texto: '30 días' }, { valor: 'mes', texto: 'Mes actual' }]} valor={rango} onCambio={setRango} />
+        {veFinanzas && <Segmentado etiqueta="Rango de fechas" opciones={[{ valor: '7d', texto: '7 días' }, { valor: '30d', texto: '30 días' }, { valor: 'mes', texto: 'Mes actual' }]} valor={rango} onCambio={setRango} />}
       </header>
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
-        <KPI icono={Wallet} etiqueta="Inversión" valor={fmtUSD(k.inversion)} detalle="Compras confirmadas" onClick={() => nav.ir('inventario', { tab: 'compras' })} />
-        <KPI icono={Coins} etiqueta="Ventas" valor={fmtUSD(k.ventas)} detalle={k.variacion == null ? 'Pedidos entregados' : <span className={k.variacion >= 0 ? 'text-salvia-oscuro font-semibold' : 'text-burdeos font-semibold'}>{k.variacion >= 0 ? '▲' : '▼'} {fmtPct(Math.abs(k.variacion))} vs. periodo anterior</span>} onClick={() => nav.ir('pedidos', { vista: 'historial' })} />
-        <KPI icono={TrendingUp} etiqueta="Ganancia" valor={fmtUSD(k.ganancia)} detalle={`Margen ${fmtPct(k.margen)} · bruta`} onClick={() => nav.ir('finanzas')} />
+      <div className={cx('grid gap-3 mb-5', veFinanzas ? 'grid-cols-2 lg:grid-cols-5' : 'grid-cols-2')}>
+        {veFinanzas && <>
+          <KPI icono={Wallet} etiqueta="Inversión" valor={fmtUSD(k.inversion)} detalle="Compras confirmadas" onClick={() => nav.ir('inventario', { tab: 'compras' })} />
+          <KPI icono={Coins} etiqueta="Ventas" valor={fmtUSD(k.ventas)} detalle={k.variacion == null ? 'Pedidos entregados' : <span className={k.variacion >= 0 ? 'text-salvia-oscuro font-semibold' : 'text-burdeos font-semibold'}>{k.variacion >= 0 ? '▲' : '▼'} {fmtPct(Math.abs(k.variacion))} vs. periodo anterior</span>} onClick={() => nav.ir('pedidos', { vista: 'historial' })} />
+          <KPI icono={TrendingUp} etiqueta="Ganancia" valor={fmtUSD(k.ganancia)} detalle={`Margen ${fmtPct(k.margen)} · bruta`} onClick={() => nav.ir('finanzas')} />
+        </>}
         <KPI icono={AlertTriangle} etiqueta="Stock bajo" valor={k.stockBajo.length} detalle={`${k.porVencer.length} por vencer`} tono={k.stockBajo.length ? 'alerta' : 'normal'} onClick={() => nav.ir('inventario', { filtro: 'bajo' })} />
         <KPI icono={CalendarClock} etiqueta="Próximos pedidos" valor={k.proximos.length} detalle="En los próximos 7 días" onClick={() => nav.ir('pedidos', { vista: 'calendario' })} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Tarjeta className="p-4 lg:col-span-2">
+        {veFinanzas && <Tarjeta className="p-4 lg:col-span-2">
           <TituloTarjeta accion={<Insignia tono="oro">{fmtUSD(k.ventas)} · {etiquetaRango}</Insignia>}>Historial de ventas</TituloTarjeta>
           <div className="h-56" role="img" aria-label={`Ventas por día, ${etiquetaRango}: total ${fmtUSD(k.ventas)}`}>
             <ResponsiveContainer width="100%" height="100%">
@@ -50,7 +55,7 @@ export default function Dashboard() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </Tarjeta>
+        </Tarjeta>}
 
         <Tarjeta className="p-4">
           <TituloTarjeta accion={<button className="text-xs font-semibold text-burdeos inline-flex items-center gap-1 min-h-[36px]" onClick={() => nav.ir('inventario', { filtro: 'bajo' })}>Ver inventario<ArrowRight size={14} /></button>}>Stock bajo</TituloTarjeta>
@@ -71,7 +76,7 @@ export default function Dashboard() {
               {k.proximos.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).slice(0, 5).map((p) => (
                 <li key={p.id}><button onClick={() => nav.ir('pedidos', { pedidoId: p.id })} className="w-full flex items-center gap-3 rounded-xl border border-lino/60 bg-white px-3 py-2 text-left hover:border-burdeos">
                   <span className="text-center w-11 shrink-0"><span className="block text-[0.62rem] uppercase text-topo">{fmtFecha(p.fecha, { weekday: 'short' })}</span><span className="block font-serif text-xl font-semibold text-burdeos leading-none">{Number(p.fecha.slice(8))}</span></span>
-                  <span className="flex-1 min-w-0"><span className="block text-sm font-semibold truncate">{p.numero} · {nombreCliente(p.clienteId)}</span><span className="block text-xs text-topo truncate">{p.items.map((it) => it.nombre).join(', ')} · {fmtUSD(totalPedido(p))}</span></span>
+                  <span className="flex-1 min-w-0"><span className="block text-sm font-semibold truncate">{p.numero} · {nombreCliente(p.clienteId)}</span><span className="block text-xs text-topo truncate">{p.items.map((it) => it.nombre).join(', ')}{veFinanzas && ` · ${fmtUSD(totalPedido(p))}`}</span></span>
                   <Insignia tono={p.estado === 'Listo' ? 'ok' : p.estado === 'Preparando' ? 'oro' : 'ambar'}>{p.estado}</Insignia>
                 </button></li>
               ))}
@@ -81,6 +86,18 @@ export default function Dashboard() {
 
         <Tarjeta className="p-4">
           <TituloTarjeta>Tareas</TituloTarjeta>
+          {!puedeEditar ? (
+            state.tareas.length ? (
+              <ul className="flex flex-col">
+                {state.tareas.map((t) => (
+                  <li key={t.id} className="flex items-center gap-2 border-b border-lino/50 min-h-[46px] text-sm">
+                    {t.hecho ? <CheckCircle2 size={18} className="text-salvia shrink-0" aria-label="Hecha" /> : <Circle size={18} className="text-lino shrink-0" aria-label="Pendiente" />}
+                    <span className={cx(t.hecho && 'line-through text-topo')}>{t.texto}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-topo py-4">No hay tareas.</p>
+          ) : <>
           <ul className="flex flex-col">
             {state.tareas.map((t) => (
               <li key={t.id} className="flex items-center gap-2 border-b border-lino/50 min-h-[46px]">
@@ -95,12 +112,16 @@ export default function Dashboard() {
             <Boton type="submit" icono={Plus} aria-label="Añadir tarea" className="shrink-0" />
           </form>
           {state.tareas.some((t) => t.hecho) && <button className="text-xs text-topo underline mt-2 min-h-[32px]" onClick={() => state.tareas.filter((t) => t.hecho).forEach((t) => remove('tareas', t.id))}>Quitar completadas</button>}
+          </>}
         </Tarjeta>
 
         <Tarjeta className="p-4">
           <TituloTarjeta>Accesos rápidos</TituloTarjeta>
           <div className="grid grid-cols-2 gap-2">
-            {[[ShoppingCart, 'Registrar compra', () => nav.ir('inventario', { tab: 'compras' })], [ChefHat, 'Nuevo lote', () => nav.ir('produccion')], [Gift, 'Arma tu caja', () => nav.ir('colecciones')], [CalendarClock, 'Calendario', () => nav.ir('pedidos', { vista: 'calendario' })]].map(([I, t, fn]) => (
+            {(puedeEditar
+              ? [[ShoppingCart, 'Registrar compra', () => nav.ir('inventario', { tab: 'compras' })], [ChefHat, 'Nuevo lote', () => nav.ir('produccion')], [Gift, 'Arma tu caja', () => nav.ir('colecciones')], [CalendarClock, 'Calendario', () => nav.ir('pedidos', { vista: 'calendario' })]]
+              : [[Package, 'Inventario', () => nav.ir('inventario')], [BookOpen, 'Recetas', () => nav.ir('recetas')], [ChefHat, 'Producción', () => nav.ir('produccion')], [CalendarClock, 'Calendario', () => nav.ir('pedidos', { vista: 'calendario' })]]
+            ).map(([I, t, fn]) => (
               <button key={t} onClick={fn} className="flex flex-col items-start gap-2 rounded-xl border border-lino/60 bg-white p-3 text-left text-sm font-semibold hover:border-burdeos min-h-[76px]"><I size={20} strokeWidth={1.6} className="text-burdeos" />{t}</button>
             ))}
           </div>
@@ -114,13 +135,13 @@ export default function Dashboard() {
             {destacados.map((r) => (
               <button key={r.id} onClick={() => nav.ir('recetas', { recetaId: r.id })} className="bg-superficie border border-lino/60 rounded-tarjeta overflow-hidden text-left hover:border-burdeos">
                 <Foto src={r.foto} alt={r.nombre} className="w-full h-28 sm:h-36" />
-                <span className="block px-3 py-2"><span className="block text-xs font-semibold tracking-[0.1em] uppercase">{r.nombre}</span><span className="block text-sm text-topo">{fmtUSD(r.precio)}</span></span>
+                <span className="block px-3 py-2"><span className="block text-xs font-semibold tracking-[0.1em] uppercase">{r.nombre}</span>{veFinanzas ? <span className="block text-sm text-topo">{fmtUSD(r.precio)}</span> : <span className="block text-sm text-topo">{r.coleccion}</span>}</span>
               </button>
             ))}
           </div>
         </section>
       )}
-      <p className="text-[0.7rem] text-topo mt-6">Ventas = pedidos entregados en el periodo. Ganancia = ventas − costo de producción de lo vendido (según recetas). Inversión = compras confirmadas.</p>
+      {veFinanzas && <p className="text-[0.7rem] text-topo mt-6">Ventas = pedidos entregados en el periodo. Ganancia = ventas − costo de producción de lo vendido (según recetas). Inversión = compras confirmadas.</p>}
     </>
   );
 }

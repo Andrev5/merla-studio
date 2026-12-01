@@ -603,6 +603,9 @@ begin
   if not public.merla_es_autorizado() then
     raise exception 'Tu usuario no tiene acceso a MERLA Studio.' using errcode = '42501';
   end if;
+  if not public.merla_puede_editar() then
+    raise exception 'Tu usuario es de solo lectura: no puede guardar cambios.' using errcode = '42501';
+  end if;
   foreach c in array merla_orden() loop
     for x in select e.v from jsonb_array_elements(coalesce(cambios -> 'upserts', '[]')) with ordinality as e(v, n)
              where e.v ->> 'coleccion' = c order by e.n loop
@@ -711,11 +714,39 @@ begin
     'tareas', (select coalesce(jsonb_agg(t.extra || jsonb_build_object('id', t.id, 'texto', t.texto, 'hecho', t.hecho)
         || merla_jmeta(t.demo, t.creado, t.editado) order by t.creado, t.id), '[]') from tareas t)
   ) into res;
-  return res || coalesce((select jsonb_object_agg(d.clave, d.datos) from merla_documentos d), '{}'::jsonb);
+  res := res || coalesce((select jsonb_object_agg(d.clave, d.datos) from merla_documentos d), '{}'::jsonb);
+  -- El rol «visor» recibe una versión sin información financiera
+  if public.merla_rol() = 'visor' then res := public.merla_vista_visor(res); end if;
+  return res;
 end $$;
 
+-- Quita claves de cada elemento de una lista JSON
+create or replace function public.merla_sin(arr jsonb, claves text[]) returns jsonb language sql immutable as $$
+  select coalesce(jsonb_agg(e.v - claves order by e.n), '[]'::jsonb)
+  from jsonb_array_elements(coalesce(arr, '[]'::jsonb)) with ordinality as e(v, n);
+$$;
+
+-- Lo que ve el rol «visor»: sin compras, facturas, equipos, comparativas de insumos,
+-- proyecciones ni simulador; sin costos, precios, descuentos ni pagos; y de los
+-- ajustes solo los datos de presentación del negocio.
+create or replace function public.merla_vista_visor(d jsonb) returns jsonb language sql immutable as $$
+  select (d - array['proyeccion', 'simulador']) || jsonb_build_object(
+    'compras', '[]'::jsonb, 'facturas', '[]'::jsonb, 'equipos', '[]'::jsonb, 'insumos', '[]'::jsonb,
+    'ingredientes', public.merla_sin(d -> 'ingredientes', array['costo']),
+    'recetas', public.merla_sin(d -> 'recetas', array['precio', 'tarifaHora', 'empaqueExtra']),
+    'producciones', public.merla_sin(d -> 'producciones', array['costo', 'costoIngredientes', 'costoEmpaque', 'costoManoObra']),
+    'cajas', public.merla_sin(d -> 'cajas', array['precioExtra']),
+    'pedidos', (select coalesce(jsonb_agg((e.v - array['descuento', 'pagado'])
+                  || jsonb_build_object('items', public.merla_sin(e.v -> 'items', array['precio'])) order by e.n), '[]'::jsonb)
+                from jsonb_array_elements(coalesce(d -> 'pedidos', '[]'::jsonb)) with ordinality as e(v, n)),
+    'ajustes', (select coalesce(jsonb_object_agg(a.k, a.v), '{}'::jsonb) from jsonb_each(coalesce(d -> 'ajustes', '{}'::jsonb)) as a(k, v)
+                where a.k in ('negocio', 'subtitulo', 'lema', 'logo', 'moneda', 'diasAvisoVence', 'sellos')));
+$$;
+
 -- ---------------------------------------------------------------------
--- 5) Seguridad: solo usuarios activos leen; solo merla_guardar escribe
+-- 5) Seguridad: solo merla_guardar escribe. Las tablas completas solo las leen
+--    administradores y miembros; el visor ve sus datos únicamente a través de
+--    merla_cargar (recortados) y recibe los avisos de merla_cambios.
 -- ---------------------------------------------------------------------
 do $$
 declare t text;
@@ -725,7 +756,8 @@ begin
     'pedido_items', 'pedido_item_contenido', 'facturas', 'factura_lineas', 'tareas', 'merla_documentos', 'merla_cambios'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists merla_leer on public.%I', t);
-    execute format('create policy merla_leer on public.%I for select to authenticated using (public.merla_es_autorizado())', t);
+    execute format('create policy merla_leer on public.%I for select to authenticated using (%s)', t,
+      case when t = 'merla_cambios' then 'public.merla_es_autorizado()' else 'public.merla_puede_editar()' end);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
     execute format('grant all on public.%I to service_role', t);
@@ -735,6 +767,8 @@ end $$;
 -- Las funciones internas no se pueden llamar desde la app; solo merla_cargar y merla_guardar
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function public.merla_es_autorizado() to authenticated;   -- la usan las reglas de lectura
+grant execute on function public.merla_puede_editar() to authenticated;
+grant execute on function public.merla_rol() to authenticated;
 grant execute on function public.merla_cargar() to authenticated;
 grant execute on function public.merla_guardar(jsonb, text) to authenticated;
 grant execute on all functions in schema public to service_role;

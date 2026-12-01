@@ -3,6 +3,7 @@ import { Plus, Search, AlertTriangle, Clock, Receipt, ScanLine, Package, Undo2, 
 import { interpretarRecibo, ocrImagen, prepararImagen, pdfALienzos, textoDePDF, contrastarLienzo, emparejar, normalizar } from '../lib/recibo.js';
 import { leerConfigIA, iaActiva, leerReciboIA, PROVEEDORES } from '../lib/ia.js';
 import { useStore, nuevoId } from '../data/store.jsx';
+import { usePermisos } from '../data/sesion.jsx';
 import { useNav } from '../App.jsx';
 import { Encabezado, Tarjeta, Boton, BotonIcono, Insignia, Campo, Entrada, Selector, Texto, NumeroEntrada, Modal, MenuFila, Pestanas, Vacio, SubirFoto, leerImagenReducida, useUI, cx } from '../components/ui.jsx';
 import { estadoStock, aplicarCompra, revertirCompra, totalCompra, unidadesPara, convertirSeguro, etiquetaUnidad, fmtCant, fmtUSD, fmtFecha, hoyISO, r2, mon } from '../lib/calc.js';
@@ -12,7 +13,14 @@ const CATEGORIAS = ['Ingrediente', 'Empaque', 'Decoración', 'Otro'];
 export default function Inventario() {
   const { state } = useStore();
   const nav = useNav();
+  const { veFinanzas } = usePermisos();
   const [tab, setTab] = useState(nav.params.tab || 'ingredientes');
+  if (!veFinanzas) return ( // Visor: solo ingredientes y empaques, sin costos ni compras
+    <>
+      <Encabezado titulo="Inventario" subtitulo="Ingredientes, empaques y alertas de stock." />
+      <Ingredientes filtroInicial={nav.params.filtro} />
+    </>
+  );
   return (
     <>
       <Encabezado titulo="Inventario" subtitulo="Ingredientes, empaques, compras y alertas de stock." />
@@ -28,6 +36,9 @@ export default function Inventario() {
 function Ingredientes({ filtroInicial }) {
   const { state, add, update, remove, duplicate } = useStore();
   const { confirmar, avisar } = useUI();
+  const { puedeEditar, veFinanzas } = usePermisos();
+  // Visor: el nombre no abre el formulario de edición
+  const nombre = (i, className, children) => (puedeEditar ? <button className={className} onClick={() => setEditando(i)}>{children}</button> : <span className={className}>{children}</span>);
   const [filtro, setFiltro] = useState(filtroInicial || 'todos');
   const [q, setQ] = useState('');
   const [editando, setEditando] = useState(null);
@@ -49,7 +60,7 @@ function Ingredientes({ filtroInicial }) {
     <>
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <label className="relative flex-1 min-w-[200px]"><span className="sr-only">Buscar ingrediente</span><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-topo" aria-hidden /><Entrada value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar ingrediente" className="pl-9" /></label>
-        <Boton icono={Plus} onClick={() => setEditando({ nombre: '', categoria: 'Ingrediente', unidad: 'g', stock: 0, minimo: 0, costo: 0, vence: '', proveedor: '', densidad: '', notas: '' })}>Nuevo</Boton>
+        {puedeEditar && <Boton icono={Plus} onClick={() => setEditando({ nombre: '', categoria: 'Ingrediente', unidad: 'g', stock: 0, minimo: 0, costo: 0, vence: '', proveedor: '', densidad: '', notas: '' })}>Nuevo</Boton>}
       </div>
       <div className="flex gap-2 overflow-x-auto pb-1 mb-4" role="group" aria-label="Filtros">
         {chips.map(([v, t]) => <button key={v} onClick={() => setFiltro(v)} aria-pressed={filtro === v} className={cx('min-h-[38px] px-4 rounded-full text-xs font-semibold whitespace-nowrap border', filtro === v ? 'bg-burdeos text-crema border-burdeos' : 'bg-white text-cacao border-lino')}>{t}</button>)}
@@ -61,18 +72,18 @@ function Ingredientes({ filtroInicial }) {
           <Tarjeta className="hidden md:block p-3">
             <div className="scroll-x">
               <table className="tabla">
-                <thead><tr><th>Ingrediente</th><th>Categoría</th><th className="n">Cantidad</th><th className="n">Mínimo</th><th className="n">Costo por unidad</th><th>Vencimiento</th><th>Estado</th><th className="w-12"><span className="sr-only">Acciones</span></th></tr></thead>
+                <thead><tr><th>Ingrediente</th><th>Categoría</th><th className="n">Cantidad</th><th className="n">Mínimo</th>{veFinanzas && <th className="n">Costo por unidad</th>}<th>Vencimiento</th><th>Estado</th>{puedeEditar && <th className="w-12"><span className="sr-only">Acciones</span></th>}</tr></thead>
                 <tbody>
                   {vis.map((i) => (
                     <tr key={i.id} className={cx(i.est.bajo && 'bg-burdeos-50', !i.est.bajo && i.est.vence && 'bg-ambar-claro/60')}>
-                      <td><button className="font-semibold text-left hover:underline" onClick={() => setEditando(i)}>{i.nombre}</button>{i.proveedor && <span className="block text-xs text-topo">{i.proveedor}</span>}</td>
+                      <td>{nombre(i, cx('font-semibold text-left', puedeEditar && 'hover:underline'), i.nombre)}{i.proveedor && <span className="block text-xs text-topo">{i.proveedor}</span>}</td>
                       <td className="text-topo">{i.categoria}</td>
                       <td className="n font-semibold">{fmtCant(i.stock, i.unidad)}</td>
                       <td className="n text-topo">{i.minimo ? fmtCant(i.minimo, i.unidad) : '—'}</td>
-                      <td className="n">{fmtUSD(i.costo, 4)} / {i.unidad}</td>
+                      {veFinanzas && <td className="n">{fmtUSD(i.costo, 4)} / {i.unidad}</td>}
                       <td>{i.vence ? fmtFecha(i.vence) : '—'}</td>
                       <td><EstadoIng est={i.est} /></td>
-                      <td><MenuFila etiqueta={i.nombre} onEditar={() => setEditando(i)} onDuplicar={() => { duplicate('ingredientes', i.id, { stock: 0 }); avisar('Duplicado con stock 0.'); }} onEliminar={() => eliminar(i)} /></td>
+                      {puedeEditar && <td><MenuFila etiqueta={i.nombre} onEditar={() => setEditando(i)} onDuplicar={() => { duplicate('ingredientes', i.id, { stock: 0 }); avisar('Duplicado con stock 0.'); }} onEliminar={() => eliminar(i)} /></td>}
                     </tr>
                   ))}
                 </tbody>
@@ -83,10 +94,10 @@ function Ingredientes({ filtroInicial }) {
           <ul className="md:hidden flex flex-col gap-2">
             {vis.map((i) => (
               <li key={i.id} className={cx('flex items-center gap-2 rounded-2xl border px-3 py-2.5', i.est.bajo ? 'bg-burdeos-50 border-burdeos/30' : i.est.vence ? 'bg-ambar-claro/70 border-ambar/30' : 'bg-superficie border-lino/60')}>
-                <button className="flex-1 min-w-0 text-left" onClick={() => setEditando(i)}>
+                {nombre(i, 'flex-1 min-w-0 text-left', <>
                   <span className="block font-semibold truncate">{i.nombre}</span>
-                  <span className="block text-xs text-topo">{i.vence ? `Vence ${fmtFecha(i.vence)}` : i.categoria} · {fmtUSD(i.costo, 4)}/{i.unidad}</span>
-                </button>
+                  <span className="block text-xs text-topo">{i.vence ? `Vence ${fmtFecha(i.vence)}` : i.categoria}{veFinanzas && ` · ${fmtUSD(i.costo, 4)}/${i.unidad}`}</span>
+                </>)}
                 <span className="text-right"><span className="block font-semibold tabular-nums">{fmtCant(i.stock, i.unidad)}</span><EstadoIng est={i.est} compacto /></span>
                 <MenuFila etiqueta={i.nombre} onEditar={() => setEditando(i)} onDuplicar={() => duplicate('ingredientes', i.id, { stock: 0 })} onEliminar={() => eliminar(i)} />
               </li>
